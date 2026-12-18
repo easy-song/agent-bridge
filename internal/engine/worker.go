@@ -27,6 +27,12 @@ func lock(dir, name string, how int) (*os.File, error) {
 	return f, nil
 }
 
+// An inherited flock fences an orphaned client after worker loss. Reuse
+// a bounded number of files and never signal a process guessed from a stale PID.
+func executionGuard(ctx context.Context, dir, id string) (*os.File, error) {
+	return notificationLock(ctx, dir, "execution-"+id[len(id)-4:]+".lock")
+}
+
 // A short gate protects the gap between the last empty claim and releasing
 // ownership. A submitter either wakes the old worker or creates the next one.
 func Kick(b *board.Board) error {
@@ -43,6 +49,12 @@ func Kick(b *board.Board) error {
 		return err
 	}
 	defer owner.Close()
+	if err = b.RecoverExternal(); err != nil {
+		return err
+	}
+	if err = b.RecoverNotices(); err != nil {
+		return err
+	}
 	pending, err := b.NeedsWorker()
 	if err != nil || !pending {
 		return err
@@ -69,9 +81,8 @@ type running struct {
 	cancel context.CancelCauseFunc
 }
 type outcome struct {
-	notify              bool
 	id, answer, problem string
-	interrupted         bool
+	interrupted, quota  bool
 }
 
 func Worker(ctx context.Context, b *board.Board) error {
@@ -94,7 +105,9 @@ func Worker(ctx context.Context, b *board.Board) error {
 	}
 	var callbacks sync.WaitGroup
 	defer callbacks.Wait()
-	slots := make(chan struct{}, 2)
+	externalSlot := make(chan struct{}, 1)
+	// Queue notifications instead of dropping bursts as "busy".
+	slots := make(chan struct{}, 4)
 	active := map[string]running{}
 	done := make(chan outcome, board.MaxParallel)
 	defer func() {
@@ -135,26 +148,26 @@ func Worker(ctx context.Context, b *board.Board) error {
 				go func() { done <- execute(taskCtx, b, t) }()
 			}
 		}
+		if err := dispatchResults(ctx, b, &callbacks, slots); err != nil {
+			return err
+		}
 		if len(active) == 0 {
+			callbacks.Add(1)
+			go func() { defer callbacks.Done(); drainExternal(ctx, b) }()
 			return nil
+		}
+		select {
+		case externalSlot <- struct{}{}:
+			callbacks.Add(1)
+			go func() { defer callbacks.Done(); defer func() { <-externalSlot }(); drainExternal(ctx, b) }()
+		default:
 		}
 		select {
 		case out := <-done:
 			active[out.id].cancel(nil)
 			delete(active, out.id)
-			if err = b.Complete(out.id, out.answer, out.problem, out.interrupted); err != nil {
+			if err = b.Finish(out.id, out.answer, out.problem, out.interrupted, out.quota); err != nil {
 				return err
-			}
-			if out.notify {
-				select {
-				case slots <- struct{}{}:
-					callbacks.Add(1)
-					go func(id string) { defer callbacks.Done(); defer func() { <-slots }(); notify(ctx, b, id) }(out.id)
-				default:
-					if b.BeginDelivery(out.id) {
-						b.Delivery(out.id, "busy")
-					}
-				}
 			}
 		case <-changes:
 		case <-tick.C:

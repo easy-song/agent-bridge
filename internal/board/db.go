@@ -73,6 +73,13 @@ func Open(dir string) (*Board, error) {
 	if err == nil {
 		err = b.configure()
 	}
+	if err == nil {
+		// Additive upgrade for existing v1 boards. Keep old task records intact.
+		err = b.ensureSettings()
+	}
+	if err == nil {
+		_, err = b.db.Exec(callbackSchema + collaborationSchema + workflowSchema)
+	}
 	if err != nil {
 		db.Close()
 		return nil, err
@@ -221,12 +228,15 @@ func (b *Board) Await(ctx context.Context, ready func() (bool, error)) error {
 		}
 	}
 }
+
+var errStateChanged = errors.New("not found or state changed")
+
 func changed(r sql.Result, err error) error {
 	if err != nil {
 		return err
 	}
 	if n, _ := r.RowsAffected(); n != 1 {
-		return errors.New("not found or state changed")
+		return errStateChanged
 	}
 	return nil
 }

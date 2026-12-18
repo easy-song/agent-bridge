@@ -46,7 +46,7 @@ header>.wrap {height:68px}
 label {display:grid;gap:7px;font-size:14px;font-weight:550;margin-top:20px}
 input,textarea,select {font-size:16px;font-weight:400;width:100%;min-width:0}
 textarea {padding:10px;resize:vertical}
-form .primary {width:100%;margin:18px 0 4px}
+form>.primary {width:100%;margin:18px 0 4px}
 details {margin-top:16px;color:var(--sub);font-size:14px}
 details code {font-size:13px;margin:8px 0}
 #welcome details p {text-align:left}
@@ -71,7 +71,7 @@ progress::-webkit-progress-value {background:var(--info);border-radius:8px}
 .tools {display:flex;gap:10px;padding:16px 22px}
 .tools select,.tools input {font-size:14px;width:auto}
 .tools input {margin-left:auto;max-width:240px}
-.row {display:grid;grid-template-columns:1.4fr 1fr 1fr .8fr 1.15fr 16px;text-align:left;gap:12px;align-items:center;padding:0 24px;width:100%;min-height:60px;border:0;border-bottom:1px solid var(--line);border-radius:0;font-weight:450}
+.row {display:grid;grid-template-columns:1.15fr 1.65fr .85fr .82fr 1.18fr 16px;text-align:left;gap:12px;align-items:center;padding:0 24px;width:100%;min-height:60px;border:0;border-bottom:1px solid var(--line);border-radius:0;font-weight:450}
 .row.head {min-height:39px;border-top:1px solid var(--line);background:var(--bg);color:var(--sub);font-size:13px}
 .row:not(.head)>:first-child {font:14px var(--mono)}
 .row:not(.head)>:last-child {font-size:20px;color:var(--sub)}
@@ -125,3 +125,82 @@ dialog>.line {margin-bottom:14px}
  .pager {padding:6px 10px;font-size:13px}
 }
 @media(prefers-reduced-motion:reduce){* {transition:none!important}}
+
+#settings {width:min(790px,94%);padding:26px 30px}
+#settings>.line {margin-bottom:0}
+#settings p,#newDefaults,.prefSummary {font-size:13px;overflow-wrap:anywhere}
+#profiles {margin:20px 0 14px}
+.profile {border-top:1px solid var(--line);padding:15px 0}
+.profile h3 {margin:0;font-size:17px}
+.access {margin:0;display:flex;align-items:center;gap:10px;font-size:13px;cursor:pointer;min-height:32px}
+.access input {appearance:none;border:none;padding:3px;background:var(--sub);min-height:0;width:36px;height:22px;border-radius:15px;cursor:pointer}
+.access input:before {content:"";display:block;background:white;width:16px;height:16px;border-radius:50%}
+.access input:checked {background:#cb3c2c}
+.access input:checked:before {transform:translateX(14px)}
+.access:has(:checked) {color:var(--bad)}
+#accessInfo {padding:12px 14px;background:var(--surface);border-radius:9px}
+#accessInfo.warning {background:color-mix(in srgb,var(--bad) 8%,transparent)}
+.savebar {margin-top:16px}
+#savePrefs {min-width:112px}
+#meta {overflow-wrap:anywhere}
+#agents section {min-width:0}
+#resetPrefs {white-space:nowrap;border:none;color:var(--sub);font-size:14px;padding:0 6px}
+#notice {position:fixed;bottom:24px;left:50%;transform:translateX(-50%);border-radius:12px;background:var(--ink);color:var(--paper);padding:12px 20px;white-space:nowrap}
+.prefSummary {color:var(--sub);margin-top:5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.row>.warning,.prefSummary.warning {color:var(--bad)}
+@media(max-width:680px) {
+ #settings {padding:16px}
+ .actions {gap:6px}
+ .actions button {font-size:14px;gap:4px;padding:0 9px}
+ .title {flex-wrap:wrap}
+ #agents section>.prefSummary:last-child {grid-column:1/-1;text-align:left;max-width:100%;margin:0}
+ #agents section>:nth-child(3) {text-align:right}
+ .savebar {position:sticky;bottom:-16px;background:var(--paper);padding:10px 0;border-top:1px solid var(--line)}
+}
+
+/* Model presets */
+#agentTabs{display:flex;gap:4px;background:var(--surface);padding:4px;border-radius:12px;margin:20px 0 0}
+#agentTabs button{flex:1;min-width:0;border:1px solid transparent;background:none;color:var(--sub);min-height:38px;font-size:14px}
+#agentTabs button[aria-pressed=true]{color:var(--ink);background:var(--paper);border-color:var(--line);box-shadow:0 1px 3px #1717170f}
+#profiles{margin:10px 0}
+.profile{border:0;padding-bottom:0}
+.profile .addPreset,.removePreset{font-size:13px;min-height:34px;padding:0 11px}
+.addPreset{color:var(--accent)}
+.removePreset{color:var(--bad);border:0}
+.preset{display:grid;grid-template-columns:1.2fr 2fr 1fr;gap:14px;padding:14px;border:1px solid var(--line);border-radius:12px;margin:12px 0;align-items:center}
+.preset:has(:checked[type=radio]){border-color:color-mix(in srgb,var(--accent) 54%,var(--line));background:color-mix(in srgb,var(--accent) 4%,var(--paper))}
+.preset label,.modeSelect{min-width:0;margin:0;font-size:13px;color:var(--sub);font-weight:500;gap:5px}
+.preset input,.preset select,.modeSelect select{padding:0 10px;font-size:14px;color:var(--ink)}
+.presetTitle{min-width:0}
+.presetTitle small{display:block;margin:3px 0 0 26px;color:var(--sub);font:13px var(--mono)}
+.presetTitle .pickDefault{display:flex;align-items:center;color:var(--ink);font-size:15px;gap:8px;font-weight:600;cursor:pointer}
+.pickDefault input{min-height:0;width:17px;height:17px;accent-color:var(--accent);margin:0}
+.presetTitle:has(.removePreset){display:flex;align-items:center;flex-wrap:wrap;justify-content:space-between;gap:3px}
+.presetTitle:has(.removePreset) .key{order:3}
+.accessBar{border-top:1px solid var(--line);margin:18px 0 12px;padding-top:12px;flex-wrap:wrap}
+.modeSelect{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.modeSelect select{width:auto}
+#changeProfile{margin:14px 0 6px}
+#changeProfile button{flex-shrink:0}
+#profileHistory ol{padding-left:18px;overflow-wrap:anywhere}
+#profileHistory li{padding:6px 0;color:var(--ink)}
+#profileHistory p{margin:2px 0;font-size:13px}
+.choice{display:block;min-width:0;overflow-wrap:anywhere;padding:8px 0}
+.choice small{font-size:12px;margin-left:7px;color:var(--accent)}
+.choice .modelLine{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin:2px 0 0;color:var(--sub)}
+#agents .prefSummary{white-space:normal}
+@media(max-width:680px){
+ .preset{grid-template-columns:minmax(0,3fr) minmax(0,2fr);padding:12px;gap:9px}
+ .presetTitle{grid-column:1/-1;display:flex;align-items:center;gap:8px}
+ .presetTitle small{margin:0}
+ .presetTitle:has(.removePreset) .key{order:0;flex:1}
+ .modeSelect{justify-content:space-between;width:100%}
+ .row{grid-template-columns:1fr 1fr auto}
+ .choice small{display:block;margin:0}
+ .choice .modelLine{white-space:normal}
+ #settings .savebar{flex-wrap:wrap;gap:5px}
+ #settings .savebar button{font-size:13px;min-width:0}
+}
+
+.taskTime small{display:block;margin-top:2px;font-size:12px;overflow-wrap:anywhere}
+@media(max-width:680px){.presetTitle .key{min-width:80px}}

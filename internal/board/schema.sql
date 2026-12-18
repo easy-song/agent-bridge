@@ -15,6 +15,7 @@ CREATE TABLE tasks (
   reserved INTEGER NOT NULL DEFAULT 0,
   managed INTEGER NOT NULL DEFAULT 0,
   writable INTEGER NOT NULL,
+  launch_mode TEXT NOT NULL DEFAULT '',
   priority INTEGER NOT NULL,
   spec TEXT NOT NULL,
   state TEXT NOT NULL CHECK(state IN ('held','queued','running','canceling','completed','failed','canceled','interrupted','blocked')),

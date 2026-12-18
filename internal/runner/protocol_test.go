@@ -32,6 +32,8 @@ func TestOnlyFinalAnswer(t *testing.T) {
 func TestReverseRequestID(t *testing.T) {
 	in := strings.NewReader(`{"id":"1","method":"session/request_permission"}
 {"id":"1","result":{"ignore":true}}
+{"method":"session/update","params":{"sessionId":"t","update":{"sessionUpdate":"tool_call","content":[]}}}
+{"method":"session/update","params":{"sessionId":"t","update":{"sessionUpdate":"tool_call_update","content":[{"type":"content","content":{"type":"text","text":"not an answer"}}]}}}
 {"method":"session/update","params":{"sessionId":"other","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"other"}}}}
 {"method":"session/update","params":{"sessionId":"t","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"right"}}}}
 {"id":1,"result":{"stopReason":"end_turn"}}

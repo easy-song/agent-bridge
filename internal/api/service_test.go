@@ -50,3 +50,41 @@ func TestToolContracts(t *testing.T) {
 		t.Fatal(err, jobs)
 	}
 }
+
+func TestSettingsPermissions(t *testing.T) {
+	b, err := board.Open(filepath.Join(t.TempDir(), "state"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	if err := b.SaveSettings([]board.Settings{{Agent: "codex", Model: "sample", Effort: "high", FullAccess: true}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		allow       bool
+		flags, want string
+	}{
+		{false, "", "read"}, {true, "", "full"}, {true, `"write":false,`, "read"}, {true, `"read_only":true,`, "read"},
+		{true, `"sandbox":"read-only",`, "read"}, {true, `"retest":true,`, "read"}, {true, `"write":true,`, "full"},
+		{true, `"read_only":true,"write":true,`, ""}, {true, `"write":false,"sandbox":"workspace-write",`, ""},
+		{true, `"launch_mode":"full",`, ""}, {true, `"fallback_settings":{"agy":{"mode":"full"}},`, ""},
+		{false, `"write":true,`, ""}, {true, `"effort":"invalid",`, ""},
+	} {
+		s := Service{B: b, AllowWrite: tc.allow, From: "codex"}
+		got, err := s.Call(context.Background(), "delegate", json.RawMessage(`{`+tc.flags+`"hold":true,"agent":"codex","prompt":"test"}`))
+		if tc.want == "" {
+			if err == nil {
+				t.Errorf("accepted %+v", tc)
+			}
+			continue
+		}
+		if err != nil {
+			t.Fatal(tc, err)
+		}
+		job := got.(board.Summary)
+		result, err := b.Get(job.ID)
+		if err != nil || result.Launch != tc.want || result.Spec.Launch != tc.want || result.Write != (tc.want != "read") || result.Spec.Model != "sample" {
+			t.Fatal(tc, result, err)
+		}
+	}
+}

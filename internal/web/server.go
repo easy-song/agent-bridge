@@ -62,6 +62,7 @@ func Serve(ctx context.Context, s api.Service, addr string) error {
 	if err = engine.Kick(s.B); err != nil {
 		return err
 	}
+	go engine.Supervise(ctx, s.B)
 	fmt.Fprintf(os.Stderr, "http://%s/  token file %s\n", ln.Addr(), filepath.Join(s.B.Dir, "server.token"))
 	server := http.Server{Handler: handler(s, key), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, IdleTimeout: 45 * time.Second, MaxHeaderBytes: 16 << 10}
 	go func() { <-ctx.Done(); server.Close() }()
@@ -106,6 +107,8 @@ func handler(s api.Service, key string) http.Handler {
 		}
 		write(w, api.Response(q.ID, result))
 	}))
+	mux.HandleFunc("GET /settings", auth(settings(s.B)))
+	mux.HandleFunc("POST /settings", auth(settings(s.B)))
 	mux.HandleFunc("GET /monitor/snapshot", auth(snapshot(s)))
 	mux.HandleFunc("GET /events", auth(stream(s)))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

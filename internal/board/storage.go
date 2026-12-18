@@ -112,7 +112,12 @@ func (b *Board) admit(tx *sql.Tx) error {
 	}
 }
 
+const mailDisposable = `(created<CAST(strftime('%s','now') AS INTEGER)*1000-3600000 OR NOT EXISTS
+ (SELECT 1 FROM mail_wakes WHERE message=messages.id AND delivery IN ('pending','ready','sending','retrying')))`
+
 const disposable = `state IN ('completed','failed','canceled','interrupted','blocked') AND managed=0
+ AND NOT EXISTS(SELECT 1 FROM external_events WHERE task=tasks.id AND delivery IN ('pending','sending'))
+ AND (delivery NOT IN ('pending','ready','retrying','sending') OR updated<CAST(strftime('%s','now') AS INTEGER)*1000-3600000)
  AND NOT EXISTS(SELECT 1 FROM deps d JOIN tasks child ON d.task=child.id
    WHERE d.parent=tasks.id AND child.state IN ('held','queued','running','canceling'))`
 
@@ -120,7 +125,7 @@ func purge(tx *sql.Tx, cutoff int64) (int64, error) {
 	var n int64
 	for _, q := range []string{
 		"DELETE FROM tasks WHERE id IN (SELECT id FROM tasks WHERE " + disposable + " AND updated<? ORDER BY updated LIMIT 8)",
-		"DELETE FROM messages WHERE id IN (SELECT id FROM messages WHERE created<? ORDER BY id LIMIT 32)",
+		"DELETE FROM messages WHERE id IN (SELECT id FROM messages WHERE created<? ORDER BY id LIMIT 32) AND " + mailDisposable,
 		"DELETE FROM events WHERE seq IN (SELECT seq FROM events WHERE created<? AND seq<(SELECT max(seq) FROM events) ORDER BY seq LIMIT 256)",
 	} {
 		r, err := tx.Exec(q, cutoff)
@@ -151,7 +156,7 @@ func (b *Board) prune(tx *sql.Tx) error {
 		limit int
 	}{
 		{"DELETE FROM tasks WHERE id IN (SELECT id FROM tasks WHERE " + disposable + " ORDER BY updated DESC,rowid DESC LIMIT -1 OFFSET ?) OR (updated<? AND " + disposable + ")", p.Tasks},
-		{"DELETE FROM messages WHERE id<=(SELECT id FROM messages ORDER BY id DESC LIMIT 1 OFFSET ?) OR created<?", p.Messages},
+		{"DELETE FROM messages WHERE (id<=(SELECT id FROM messages ORDER BY id DESC LIMIT 1 OFFSET ?) OR created<?) AND " + mailDisposable, p.Messages},
 		{"DELETE FROM events WHERE seq<=(SELECT seq FROM events ORDER BY seq DESC LIMIT 1 OFFSET ?) OR (created<? AND seq<(SELECT max(seq) FROM events))", p.Events},
 		{"DELETE FROM sessions WHERE id IN (SELECT id FROM sessions ORDER BY updated DESC LIMIT -1 OFFSET ?) OR updated<?", 200},
 	} {

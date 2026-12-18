@@ -1,0 +1,11 @@
+{
+  "agent-bridge": {
+    "Stop": [
+      {
+        "type": "command",
+        "command": "\"$HOME/.local/bin/agent-bridge\" hook agy",
+        "timeout": 1800
+      }
+    ]
+  }
+}

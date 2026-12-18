@@ -24,6 +24,11 @@ func snapshot(s api.Service) http.HandlerFunc {
 		}
 		for i := range tasks {
 			tasks[i].Title = ""
+			if tasks[i].State == "running" {
+				if p, e := s.B.Activity(tasks[i].ID); e == nil && p != nil {
+					tasks[i].Stalled = p.Stalled
+				}
+			}
 		}
 		pool, err := s.B.Pool()
 		if err != nil {
@@ -35,7 +40,12 @@ func snapshot(s api.Service) http.HandlerFunc {
 			http.Error(w, "storage unavailable", 500)
 			return
 		}
-		write(w, map[string]any{"seq": seq, "tasks": tasks, "pool": pool, "storage": disk, "agents": api.Cards()})
+		defaults, err := s.B.Settings()
+		if err != nil {
+			http.Error(w, "settings unavailable", 500)
+			return
+		}
+		write(w, map[string]any{"seq": seq, "tasks": tasks, "pool": pool, "storage": disk, "agents": api.Cards(), "defaults": defaults, "allow_write": s.AllowWrite})
 	}
 }
 

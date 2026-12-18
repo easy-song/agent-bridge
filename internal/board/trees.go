@@ -45,6 +45,9 @@ func (b *Board) reserveTree(tx *sql.Tx, size int64) error {
 }
 
 func (b *Board) Cleanup(id string, remove func(Task) error) error {
+	return b.InspectTree(id, true, remove)
+}
+func (b *Board) InspectTree(id string, apply bool, remove func(Task) error) error {
 	lock, err := b.treeLock(true)
 	if err != nil {
 		return err
@@ -56,6 +59,13 @@ func (b *Board) Cleanup(id string, remove func(Task) error) error {
 	}
 	if !t.Terminal() || t.Spec.Worktree == "" || t.Cwd != filepath.Join(b.Dir, "worktrees", t.ID) {
 		return errors.New("expected a finished worktree task")
+	}
+	var managed bool
+	if err = b.db.QueryRow("SELECT managed FROM tasks WHERE id=?", id).Scan(&managed); err != nil {
+		return err
+	}
+	if !managed {
+		return errors.New("worktree already released")
 	}
 	var busy bool
 	if err = b.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM tasks WHERE state IN ('held','queued','running','canceling') AND (cwd=? OR instr(cwd,?)=1))`, t.Cwd, t.Cwd+"/").Scan(&busy); err != nil {
@@ -74,6 +84,9 @@ func (b *Board) Cleanup(id string, remove func(Task) error) error {
 		}
 	} else if !os.IsNotExist(err) {
 		return err
+	}
+	if !apply {
+		return nil
 	}
 	return changed(b.db.Exec("UPDATE tasks SET managed=0 WHERE id=? AND managed=1", id))
 }

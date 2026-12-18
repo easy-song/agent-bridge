@@ -14,6 +14,7 @@
  <symbol id="power" viewBox="0 0 24 24"><path d="M12 3v9m5-7a9 9 0 1 1-10 0"/></symbol>
  <symbol id="disk" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 4 16 4 16 0V5M4 12c0 4 16 4 16 0"/></symbol>
  <symbol id="plus" viewBox="0 0 24 24"><path d="M4 12h16M12 4v16"/></symbol>
+ <symbol id="sliders" viewBox="0 0 24 24"><path d="M3 7h4m5 0h9M3 17h9m5 0h4"/><circle cx="9.5" cy="7" r="2.5"/><circle cx="14.5" cy="17" r="2.5"/></symbol>
 </svg>
 <header><div class="wrap line">
  <div class="brand"><img src="/bridge.svg" width="35" height="35" alt="">Agent Bridge</div>
@@ -40,7 +41,10 @@
  </section>
  <section id="board" hidden>
   <div class="line title"><div><h1>任务看板</h1><p id="summary"></p></div>
-  <button class="primary" id="create"><svg class="icon"><use href="#plus"/></svg>新建任务</button></div>
+  <div class="line actions">
+   <button id="configure"><svg class="icon"><use href="#sliders"/></svg>设置</button>
+   <button class="primary" id="create"><svg class="icon"><use href="#plus"/></svg>新建任务</button>
+  </div></div>
   <div class="metrics"><div id="agents"></div>
   <section id="storage">
    <div class="line"><strong><svg class="icon"><use href="#disk"/></svg>数据库</strong><span id="usage"></span></div>
@@ -54,16 +58,44 @@
     <select id="state" aria-label="任务状态"><option value="">全部状态</option></select>
     <input id="query" type="search" aria-label="搜索任务号" placeholder="搜索任务号">
    </div>
-   <div class="row head"><span>任务号</span><span>执行器</span><span>状态</span><span>权限</span><span>最近更新</span><span></span></div>
+   <div class="row head"><span>任务号</span><span>执行器 / 模型配置</span><span>状态</span><span>权限</span><span>最近更新</span><span></span></div>
    <div id="rows"></div>
    <div class="line pager"><span id="counts"></span><div><button id="prev">上一页</button><button id="next">下一页</button></div></div>
   </div>
  </section>
 </main>
+<dialog id="settings" aria-labelledby="settingsTitle">
+ <div class="line"><h2 id="settingsTitle">模型与权限</h2><button class="close" aria-label="关闭"><svg class="icon"><use href="#close"/></svg></button></div>
+ <p>按任务选择配置，运行中也可以切换。仅作用于 Agent Bridge。</p>
+ <form id="preferences" autocomplete="off">
+  <div id="agentTabs" role="group" aria-label="选择执行器"></div>
+  <div id="profiles"></div>
+  <p id="accessInfo">跟随 CLI 时可能允许写入。明确只读的任务始终使用只读模式。</p>
+  <div class="problem" role="alert"></div>
+  <div class="line savebar">
+   <button id="resetPrefs" type="button">重置当前执行器</button>
+   <button id="savePrefs" class="primary" disabled>保存设置</button>
+  </div>
+ </form>
+</dialog>
+<template id="profile">
+ <section class="profile">
+  <div class="line"><h3>模型配置</h3><button class="addPreset" type="button">＋ 添加配置</button></div>
+  <div class="presets"></div>
+  <p>选择左侧圆点设为默认。模型和强度留空时跟随 CLI。</p>
+  <div class="line accessBar">
+   <label class="access">最高权限<input type="checkbox" role="switch" name="full_access"></label>
+   <label class="modeSelect">所有配置共用权限<select name="mode"><option value="">跟随 CLI</option><option value="read">只读</option><option value="edit">允许编辑</option></select></label>
+  </div>
+ </section>
+</template>
+<div id="notice" role="status" hidden></div>
 <dialog id="new">
  <div class="line"><h2>新建只读任务</h2><button class="close" aria-label="关闭"><svg class="icon"><use href="#close"/></svg></button></div>
  <form id="submit">
   <label>执行器<select name="agent"><option value="codex">Codex</option><option value="agy">agy</option><option value="claude">Claude</option></select></label>
+  <label>模型配置<select name="profile"></select></label>
+  <p id="newDefaults"></p>
   <label>工作目录<input name="cwd" required pattern="/.*" placeholder="项目的绝对路径"></label>
   <label>任务说明<textarea name="prompt" rows="5" required placeholder="请检查…"></textarea></label>
   <p>将调用本机 CLI，可能产生模型费用。仅在可信目录中执行。</p>
@@ -75,10 +107,21 @@
  <div class="line"><h2>任务详情</h2><button class="close" aria-label="关闭"><svg class="icon"><use href="#close"/></svg></button></div>
  <code id="id"></code>
  <p id="meta"></p>
+ <p id="runtime"></p>
+ <div id="changeProfile" class="line" hidden>
+  <select id="nextProfile" aria-label="目标配置"></select>
+  <button id="applyProfile" type="button">切换配置</button>
+ </div>
+ <p id="switchHint" hidden>运行中切换会停止当前轮，使用新配置续接原会话。</p>
+ <details id="profileHistory" hidden><summary>模型切换记录</summary><ol></ol></details>
+ <p id="progress" aria-live="polite"></p>
+ <p id="reviewSummary"></p>
+ <p id="flowInfo" aria-live="polite"></p>
  <h3>工作目录</h3><code id="cwd"></code>
  <h3>任务说明</h3><pre id="prompt"></pre>
  <h3>执行结果</h3><pre id="result"></pre>
  <div class="problem" role="alert"></div>
+ <button id="pauseTask" hidden>暂停任务</button>
  <button id="cancel">取消任务</button>
 </dialog>
 </body></html>

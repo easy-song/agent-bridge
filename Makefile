@@ -15,5 +15,9 @@ bench:
 	$(GO) test -run '^$$' -bench . -benchmem ./internal/board
 smoke: build
 	python3 tests/smoke.py ./bin/agent-bridge
+	python3 tests/callbacks.py ./bin/agent-bridge
+	python3 -B tests/collaboration.py ./bin/agent-bridge
+	python3 -B tests/workflow.py ./bin/agent-bridge
+	python3 -B tests/profiles.py ./bin/agent-bridge
 stress:
 	BRIDGE_STRESS=1 $(GO) test -count=1 -v -run TestSustainedWrites ./internal/board

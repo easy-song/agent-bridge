@@ -16,6 +16,7 @@ coverage.out
 *.pfx
 *.sqlite*
 /policy.json
+/external.json
 /.agent-bridge/
 /worktrees/
 /.idea/

@@ -54,7 +54,7 @@ func (b *Board) Capacity(agent string, n int) error {
 // directory. Two continuations of the same remote thread must also serialize.
 const nextTask = `SELECT q.id FROM tasks q
  JOIN limits l ON q.agent=l.agent
- WHERE q.state='queued'
+ WHERE q.state='queued' AND NOT EXISTS(SELECT 1 FROM gates g WHERE g.task=q.id AND g.status<>'passed')
  AND (SELECT count(*) FROM tasks WHERE state IN ('running','canceling')) < (SELECT min(capacity,?) FROM limits WHERE agent='total')
  AND (SELECT count(*) FROM tasks WHERE state IN ('running','canceling') AND agent=q.agent)<l.capacity
  AND NOT EXISTS(SELECT 1 FROM deps d JOIN tasks p ON p.id=d.parent WHERE d.task=q.id AND p.state<>'completed')
@@ -73,7 +73,7 @@ func (b *Board) Claim() (Task, error) {
 	for {
 		res, err := tx.Exec(`UPDATE tasks SET state='blocked',error='dependency did not complete',updated=?
    WHERE state='queued' AND EXISTS (SELECT 1 FROM deps d JOIN tasks p ON p.id=d.parent
-   WHERE d.task=tasks.id AND p.state IN ('failed','blocked','interrupted','canceled'))`, now())
+   WHERE d.task=tasks.id AND (p.state IN ('failed','blocked','interrupted','canceled') OR EXISTS(SELECT 1 FROM gates g WHERE g.task=tasks.id AND g.status='reject')))`, now())
 		if err != nil {
 			return Task{}, err
 		}
@@ -112,7 +112,7 @@ func (b *Board) Claim() (Task, error) {
 }
 func (b *Board) Approve(id string) error {
 	return b.write(func(tx *sql.Tx) error {
-		return changed(tx.Exec("UPDATE tasks SET state='queued',updated=? WHERE id=? AND state='held'", now(), id))
+		return changed(tx.Exec("UPDATE tasks SET state='queued',updated=? WHERE id=? AND state='held' AND NOT EXISTS(SELECT 1 FROM flow WHERE task=tasks.id AND control='paused')", now(), id))
 	})
 }
 func (b *Board) Cancel(id string) error {
@@ -122,7 +122,7 @@ func (b *Board) Cancel(id string) error {
 }
 func (b *Board) Active(id string) (bool, error) {
 	var state string
-	err := b.db.QueryRow("SELECT state FROM tasks WHERE id=?", id).Scan(&state)
+	err := b.db.QueryRow("SELECT CASE WHEN EXISTS(SELECT 1 FROM flow WHERE task=tasks.id AND control IN ('pause','switch','quota')) THEN 'stopping' ELSE state END FROM tasks WHERE id=?", id).Scan(&state)
 	return state == "running", err
 }
 func (b *Board) Remember(id, session string) error {
@@ -136,6 +136,9 @@ func (b *Board) Attempt(id, reason string) error {
 		if err := changed(tx.Exec("UPDATE tasks SET attempt=attempt+1,error=?,updated=? WHERE id=? AND state='running'", reason, now(), id)); err != nil {
 			return err
 		}
+		if _, err := tx.Exec("INSERT INTO task_runtime(task,retries) VALUES(?,1) ON CONFLICT(task) DO UPDATE SET retries=retries+1", id); err != nil {
+			return err
+		}
 		_, err := tx.Exec("INSERT INTO events(kind,agent,ref,detail,created) SELECT 'task',agent,id,'retry',updated FROM tasks WHERE id=?", id)
 		return err
 	})
@@ -143,10 +146,26 @@ func (b *Board) Attempt(id, reason string) error {
 
 // Complete linearizes cancellation, fallback and the terminal inbox reply.
 func (b *Board) Complete(id, result, problem string, interrupted bool) error {
+	return b.Finish(id, result, problem, interrupted, false)
+}
+func (b *Board) Finish(id, result, problem string, interrupted, quota bool) error {
 	return b.commit(func(tx *sql.Tx) error {
 		t, err := get(tx, id)
 		if err != nil {
 			return err
+		}
+		if t.State == "running" && t.Flow != nil {
+			switch t.Flow.Control {
+			case "pause", "switch":
+				return stopControl(tx, t)
+			case "quota":
+				interrupted, quota, problem = false, true, "额度已到预警阈值，请接续当前进度"
+			}
+		}
+		if t.Flow != nil {
+			if _, err = tx.Exec("UPDATE flow SET control='',waiting=0 WHERE task=?", id); err != nil {
+				return err
+			}
 		}
 		state := "completed"
 		switch {
@@ -158,26 +177,107 @@ func (b *Board) Complete(id, result, problem string, interrupted bool) error {
 			return fmt.Errorf("cannot complete %s task", t.State)
 		case interrupted:
 			state = "interrupted"
-		case problem != "" && len(t.Spec.Fallback) > 0:
+		case problem != "" && (len(t.Spec.Fallback) > 0 || quota && len(t.Spec.QuotaFallback) > 0):
 			s := t.Spec
-			s.Agent, s.Fallback = s.Fallback[0], s.Fallback[1:]
-			s.Model, s.Previous = "", ""
+			if quota && len(s.QuotaFallback) > 0 {
+				s.Agent, s.QuotaFallback = s.QuotaFallback[0], s.QuotaFallback[1:]
+			} else {
+				s.Agent, s.Fallback = s.Fallback[0], s.Fallback[1:]
+			}
+			s.TargetSession = ""
+			if _, err = tx.Exec("UPDATE flow SET remaining=-1 WHERE task=?", id); err != nil {
+				return err
+			}
+			p, err := progress(tx, id)
+			if err != nil {
+				return err
+			}
+			if p != nil {
+				problem += "\n上次进度（仅供核实） " + p.Stage + " " + p.Note
+				if _, err = tx.Exec("DELETE FROM task_progress WHERE task=?", id); err != nil {
+					return err
+				}
+			}
+			if err = progressEvent(tx, id, "handoff to "+s.Agent); err != nil {
+				return err
+			}
+			s.Model, s.Effort = "", ""
+			if !s.AutoFix {
+				s.Previous = ""
+			}
+			if alt, ok := s.Alternates[s.Agent]; ok {
+				s.Profile, s.Model, s.Effort, s.Launch = alt.DefaultProfile, alt.Model, alt.Effort, alt.Mode
+				if !t.Write {
+					s.Launch = "read"
+				}
+				s.Write = s.Launch != "read"
+				delete(s.Alternates, s.Agent)
+			}
+			if err = recordModel(tx, id, s, "接力执行"); err != nil {
+				return err
+			}
 			raw, err := json.Marshal(s)
 			if err != nil {
 				return err
 			}
-			return changed(tx.Exec(`UPDATE tasks SET state='queued',agent=?,remote='',spec=?,error=?,output=?,updated=? WHERE id=?`, s.Agent, string(raw), problem, result, now(), id))
+			return changed(tx.Exec(`UPDATE tasks SET state='queued',agent=?,writable=?,launch_mode=?,remote='',spec=?,error=?,output=?,updated=? WHERE id=?`, s.Agent, s.Write, s.Launch, string(raw), problem, result, now(), id))
 		case problem != "":
 			state = "failed"
+		}
+		t.State, t.Result = state, result
+		t.Verdict = verdict(t)
+		if _, err = tx.Exec("UPDATE gates SET status=? WHERE parent=?", gateStatus(t), id); err != nil {
+			return err
 		}
 		return changed(tx.Exec("UPDATE tasks SET state=?,output=?,error=?,updated=? WHERE id=?", state, result, problem, now(), id))
 	})
 }
 
-// Called only by the exclusive worker. Never silently replay a partially executed write.
+// Only explicitly resumable sessions may restart after loss of worker ownership.
 func (b *Board) Recover() error {
 	return b.commit(func(tx *sql.Tx) error {
-		_, err := tx.Exec(`UPDATE tasks SET state=CASE state WHEN 'canceling' THEN 'canceled' ELSE 'interrupted' END,
+		rows, err := tx.Query("SELECT id FROM tasks WHERE state='running'")
+		if err != nil {
+			return err
+		}
+		var ids []string
+		for rows.Next() {
+			var id string
+			if e := rows.Scan(&id); e != nil {
+				rows.Close()
+				return e
+			}
+			ids = append(ids, id)
+		}
+		if err = rows.Err(); err != nil {
+			return err
+		}
+		rows.Close()
+		for _, id := range ids {
+			t, e := get(tx, id)
+			if e != nil {
+				return e
+			}
+			if t.Flow != nil && (t.Flow.Control == "pause" || t.Flow.Control == "switch") {
+				if e = stopControl(tx, t); e != nil {
+					return e
+				}
+				continue
+			}
+			if !t.Spec.AutoResume || t.Session == "" || (t.Flow != nil && t.Flow.Recoveries >= 3) {
+				continue
+			}
+			if e = ensureFlow(tx, id); e != nil {
+				return e
+			}
+			if _, e = tx.Exec("UPDATE flow SET recoveries=recoveries+1,waiting=0,control='' WHERE task=?", id); e != nil {
+				return e
+			}
+			if _, e = tx.Exec("UPDATE tasks SET state='queued',error='执行中断，先核对工作区和已完成操作，再从原会话继续',updated=? WHERE id=?", now(), id); e != nil {
+				return e
+			}
+		}
+		_, err = tx.Exec(`UPDATE tasks SET state=CASE state WHEN 'canceling' THEN 'canceled' ELSE 'interrupted' END,
     error='previous worker stopped; inspect the workspace before resuming',updated=? WHERE state IN ('running','canceling')`, now())
 		return err
 	})
@@ -185,8 +285,8 @@ func (b *Board) Recover() error {
 
 func (b *Board) NeedsWorker() (bool, error) {
 	var pending bool
-	err := b.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM tasks WHERE state IN ('running','canceling'))
- OR EXISTS(SELECT 1 FROM tasks q WHERE state='queued' AND NOT EXISTS(
+	err := b.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM external_events WHERE delivery='pending') OR EXISTS(SELECT 1 FROM mail_wakes WHERE delivery='pending') OR EXISTS(SELECT 1 FROM tasks WHERE state IN ('running','canceling') OR (` + pendingResult + `))
+ OR EXISTS(SELECT 1 FROM tasks q WHERE state='queued' AND NOT EXISTS(SELECT 1 FROM gates WHERE task=q.id AND status='waiting' AND NOT EXISTS(SELECT 1 FROM deps d JOIN tasks p ON p.id=d.parent WHERE d.task=q.id AND p.state IN ('failed','blocked','interrupted','canceled'))) AND NOT EXISTS(
  SELECT 1 FROM deps d JOIN tasks p ON p.id=d.parent WHERE d.task=q.id AND p.state IN ('held','queued')))`).Scan(&pending)
 	return pending, err
 }

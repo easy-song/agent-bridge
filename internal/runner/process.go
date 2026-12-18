@@ -22,8 +22,14 @@ const (
 )
 
 type Turn struct {
+	OnStart                            func(int) func()
+	Usage                              func(int64, int64)
+	Quota                              func(int)
+	TaskID                             string
+	Progress                           func(string)
 	Ephemeral                          bool
 	Agent, Cwd, Prompt, Model, Session string
+	Effort, Launch                     string
 	Write                              bool
 	Remember                           func(string) error
 }
@@ -35,9 +41,29 @@ func Path(agent string) string {
 	return agent
 }
 
+type taskContextKey struct{}
+type guardKey struct{}
+
+func Guard(ctx context.Context, f *os.File) context.Context {
+	return context.WithValue(ctx, guardKey{}, f)
+}
+
 func Run(ctx context.Context, t Turn) (string, error) {
+	ctx = context.WithValue(ctx, taskContextKey{}, t.TaskID)
+	if t.Session != "" {
+		remember := t.Remember
+		t.Remember = func(id string) error {
+			if id != t.Session {
+				return errors.New("client returned another session")
+			}
+			return remember(id)
+		}
+	}
 	if !t.Write {
+		t.Launch = "read"
 		t.Prompt = "只读分析，请勿编辑文件或执行有副作用的操作。\n" + t.Prompt
+	} else if t.Launch == "" {
+		t.Launch = "edit" // tasks queued before per-agent settings
 	}
 	if t.Ephemeral {
 		t.Remember = func(string) error { return nil }
@@ -102,6 +128,9 @@ func (c *capture) ReadFrom(r io.Reader) (int64, error) {
 
 func command(ctx context.Context, dir, path string, args ...string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, path, args...)
+	if f, _ := ctx.Value(guardKey{}).(*os.File); f != nil {
+		cmd.ExtraFiles = []*os.File{f}
+	}
 	cmd.Dir = dir
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error {
@@ -115,10 +144,13 @@ func command(ctx context.Context, dir, path string, args ...string) *exec.Cmd {
 	for _, entry := range os.Environ() {
 		key, _, _ := strings.Cut(entry, "=")
 		switch key {
-		case "PWD", "CODEX_THREAD_ID", "CODEX_SESSION_ID", "CODEX_TOOL_CALL_ID", "CLAUDECODE", "CLAUDE_CODE_SESSION_ID", "ANTIGRAVITY_CONVERSATION_ID", "A2A_SERVER_TOKEN", "A2A_PRIVILEGED_WRITE_TOKEN", "A2A_AGENT_TOKEN", "BRIDGE_SESSION", "BRIDGE_FROM":
+		case "BRIDGE_TASK_ID", "PWD", "CODEX_THREAD_ID", "CODEX_SESSION_ID", "CODEX_TOOL_CALL_ID", "CLAUDECODE", "CLAUDE_CODE_SESSION_ID", "ANTIGRAVITY_CONVERSATION_ID", "A2A_SERVER_TOKEN", "A2A_PRIVILEGED_WRITE_TOKEN", "A2A_AGENT_TOKEN", "BRIDGE_SESSION", "BRIDGE_FROM":
 			continue
 		}
 		cmd.Env = append(cmd.Env, entry)
+	}
+	if id, _ := ctx.Value(taskContextKey{}).(string); id != "" {
+		cmd.Env = append(cmd.Env, "BRIDGE_TASK_ID="+id)
 	}
 	cmd.Env = append(cmd.Env, "PWD="+dir)
 	return cmd

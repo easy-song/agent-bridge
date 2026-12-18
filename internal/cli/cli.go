@@ -23,8 +23,12 @@ import (
 
 const usage = `agent-bridge · 本机协作 ` + version.Version + `
   cards                              检查 codex / agy / claude
-  ask <agent> [选项] "任务"           默认只读并等待，--async 后台执行，--count 1..20
+  ask <agent> [选项] "任务"           沿用 Agent 设置，--read-only 强制只读，--count 1..20
   ask-group --agents codex,agy "任务"  并行委派，默认三种工具
+  检查选项                            --retest 或 --review，按需加 --auto-fix [--max-rounds 3]
+  bind                               从当前原生会话获取临时回调绑定
+  hook agy|claude                    从标准输入处理当前会话的 Stop 事件
+  recheck <任务号> [修复说明]         由发起方显式提交下一轮检查
   resume <任务号> [选项] "新要求"      续接原会话
   handoff <任务号> <agent> "要求"     将已结束的任务交给另一执行器
   status [任务号] [--state 状态]      任务详情或列表，支持 --mine 和 --group
@@ -33,9 +37,27 @@ const usage = `agent-bridge · 本机协作 ` + version.Version + `
   recover                            标记中断并继续排队任务
   cleanup-worktree <任务号>           仅移除干净、HEAD 未变的专用工作树
   pool [set total|codex|agy|claude N] 查看或调整并发，三种工具共享 20 个名额
-  send --to agy "内容"                支持 --from --session --to-session --reply-to
+  send --to agy "内容"                支持 --from --session --to-session --reply-to --notify
   inbox [--peek] [--wait 30s] [agent] 读取结果和未读消息
-  session register|list|close         管理窗口
+  pause|continue 任务号                暂停或继续
+  profiles [agent]                    查看配置、默认档和当前受派任务
+  ask <agent> --profile deep|fast|名称 "任务"  指定模型配置
+  switch-profile [任务号] 配置名 [--reason 原因]    保留原会话，切换模型和强度
+  switch-model 任务号 模型              在原会话切换模型
+  quota [任务号] 剩余百分比             上报额度并按任务设置交接
+  match [--capabilities 标签]          按能力和可用性推荐工具，ask auto 可自动选取
+  question --to agy "问题"             等待 reply_to，--message-id 可继续等待
+  history [--session ID]              查询双向已读和未读消息
+  heartbeat --session ID --state idle  更新窗口状态和能力
+  rollcall [--notify] [--id 编号]       登记窗口点名或查收反馈
+  service plan|install|start|stop|restart|status|uninstall  管理 macOS 登录服务
+  progress [--task-id ID] "进度"       汇报当前工作或阻塞
+  group-review [--judge agent] 组号   汇总多人审查，有分歧时可指定复核人
+  delivery 消息号                     查询定向通知投递状态
+  checkpoint [--include-untracked] 任务号  保存 Git 工作副本
+  restore-checkpoint 任务号 检查点号    新工作树恢复，返回任务号
+  cleanup-worktrees [--group 组号] [--apply] [任务号...]  默认预览
+  session bind|register|list|close         管理窗口
   coord status|claim|renew|handoff|release  管理协调租约
   watch [--after 序号]                实时事件 JSONL
   storage | gc                       磁盘统计或按策略回收
@@ -61,6 +83,8 @@ func Run(ctx context.Context, args []string) error {
 	}
 	cmd, rest := args[0], args[1:]
 	switch cmd {
+	case "service":
+		return service(ctx, rest)
 	case "version", "--version":
 		fmt.Println("agent-bridge", version.Version)
 		return nil
@@ -70,6 +94,11 @@ func Run(ctx context.Context, args []string) error {
 	dir, err := Home()
 	if err != nil {
 		return err
+	}
+	if cmd == "hook" {
+		if _, err := os.Stat(filepath.Join(dir, "bridge.db")); os.IsNotExist(err) {
+			return nil
+		}
 	}
 	b, err := board.Open(dir)
 	if err != nil {
@@ -96,16 +125,43 @@ func Run(ctx context.Context, args []string) error {
 		if !board.Person(s.From) || f.NArg() != 0 {
 			return errors.New("invalid agent or arguments")
 		}
+		// Never mistake an inherited parent window for an unrelated MCP caller.
+		if s.From != from && s.Source == session && os.Getenv("BRIDGE_SESSION") == "" {
+			explicit := false
+			f.Visit(func(opt *flag.Flag) {
+				if opt.Name == "session" {
+					explicit = true
+				}
+			})
+			if !explicit {
+				s.Source = ""
+			}
+		}
 		if cmd == "mcp" {
 			// The client normally closes stdin. Also unblock reads on termination.
 			stop := context.AfterFunc(ctx, func() { os.Stdin.Close() })
 			defer stop()
+			s.MCPHost = true
 			return s.MCP(ctx, os.Stdin, os.Stdout)
 		}
 		return web.Serve(ctx, s, addr)
 	case "watch":
 		return watch(ctx, b, rest)
-	case "ask", "ask-group", "ask-codex", "ask-agy", "ask-claude", "resume", "handoff":
+	case "hook":
+		if len(rest) != 1 {
+			return errors.New("hook expects agy or claude")
+		}
+		return engine.StopHook(ctx, b, rest[0], os.Stdin, os.Stdout)
+	case "bind":
+		if len(rest) != 0 {
+			return errors.New("bind takes no arguments")
+		}
+		key, e := api.BindNative(b)
+		if e != nil {
+			return e
+		}
+		return printJSON(key)
+	case "ask", "recheck", "ask-group", "ask-codex", "ask-agy", "ask-claude", "resume", "handoff":
 		return ask(ctx, s, cmd, rest)
 	}
 	result, err := dispatch(ctx, s, cmd, rest)
@@ -118,6 +174,10 @@ func Run(ctx context.Context, args []string) error {
 func dispatch(ctx context.Context, s api.Service, cmd string, args []string) (any, error) {
 	b := s.B
 	switch cmd {
+	case "profiles", "switch-profile", "pause", "continue", "switch-model", "quota", "match", "question", "history", "heartbeat", "rollcall":
+		return workflow(ctx, s, cmd, args)
+	case "progress", "group-review", "checkpoint", "restore-checkpoint", "cleanup-worktrees", "delivery":
+		return collaboration(ctx, s, cmd, args)
 	case "status", "queue":
 		f := flags(cmd)
 		var q board.Filter
@@ -246,6 +306,8 @@ func messages(ctx context.Context, s api.Service, cmd string, args []string) (an
 	if cmd == "send" {
 		f.StringVar(&who, "from", who, "发信人")
 		var m board.Letter
+		f.BoolVar(&m.Notify, "notify", false, "主动唤醒目标原生窗口")
+		key := f.String("callback-key", "", "发起会话绑定")
 		f.StringVar(&m.To, "to", "", "收件人")
 		f.StringVar(&m.Target, "to-session", "", "目标窗口")
 		f.StringVar(&m.Task, "task-id", "", "关联任务")
@@ -258,12 +320,12 @@ func messages(ctx context.Context, s api.Service, cmd string, args []string) (an
 			return nil, err
 		}
 		m.From, m.Source, m.Body = who, source, body
-		id, err := b.Send(m)
-		return map[string]int64{"message_id": id}, err
+		return s.Send(m, *key)
 	}
 	f.StringVar(&who, "agent", who, "身份")
 	switch cmd {
 	case "inbox":
+		mid := f.Int64("message-id", 0, "指定消息号")
 		peek := f.Bool("peek", false, "不标已读")
 		wait := f.Duration("wait", 0, "等待时间")
 		if err := f.Parse(args); err != nil {
@@ -272,7 +334,7 @@ func messages(ctx context.Context, s api.Service, cmd string, args []string) (an
 		if f.NArg() > 0 {
 			who = f.Arg(0)
 		}
-		box := board.Mailbox{Agent: who, Session: source, Peek: *peek}
+		box := board.Mailbox{ID: *mid, Agent: who, Session: source, Peek: *peek}
 		if *wait <= 0 {
 			return b.Inbox(box)
 		}
@@ -292,6 +354,8 @@ func messages(ctx context.Context, s api.Service, cmd string, args []string) (an
 		switch action {
 		case "list", "":
 			return b.Sessions()
+		case "bind":
+			return s.BindWindow(*name, "")
 		case "register":
 			return b.Register(board.Session{Agent: who, ID: source, Name: *name, Cwd: *cwd})
 		case "close":

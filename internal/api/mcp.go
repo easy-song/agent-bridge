@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"os"
 	"sync"
 
 	"agent-bridge/internal/version"
@@ -27,6 +28,7 @@ func Failure(id json.RawMessage, code int, msg string) object {
 func (s Service) MCP(ctx context.Context, in io.Reader, out io.Writer) error {
 	ctx, cancelAll := context.WithCancel(ctx)
 	defer cancelAll()
+	go s.B.PulseHost(ctx, os.Getpid())
 	enc := json.NewEncoder(out)
 	var output, mu sync.Mutex
 	var wg sync.WaitGroup

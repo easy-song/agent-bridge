@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"os"
 	"strings"
@@ -38,7 +39,7 @@ func ask(ctx context.Context, s api.Service, cmd string, args []string) error {
 		}
 	case "ask-group":
 		agents = strings.Join(board.Agents, ",")
-	case "resume", "handoff":
+	case "resume", "recheck", "handoff":
 		if len(args) == 0 {
 			return errors.New("missing task id")
 		}
@@ -51,7 +52,7 @@ func ask(ctx context.Context, s api.Service, cmd string, args []string) error {
 		}
 		args = args[1:]
 		spec.Cwd = prior.Cwd
-		if cmd == "resume" {
+		if cmd == "resume" || cmd == "recheck" {
 			spec.Previous = prior.ID
 			spec.Agent = prior.Agent
 		} else {
@@ -74,8 +75,15 @@ func ask(ctx context.Context, s api.Service, cmd string, args []string) error {
 	f.StringVar(&spec.From, "from", s.From, "发起身份")
 	f.StringVar(&spec.Source, "session", s.Source, "回信窗口")
 	f.StringVar(&spec.Title, "title", "", "任务标题")
+	f.StringVar(&spec.Profile, "profile", "", "deep、fast 或自定义配置名")
 	f.StringVar(&spec.Model, "model", "", "指定模型")
-	f.BoolVar(&spec.Notify, "notify", false, "通知当前 Codex 线程，复测通过时静默")
+	f.StringVar(&spec.Effort, "effort", "", "本次任务的思考强度")
+	f.BoolVar(&spec.ReadOnly, "read-only", false, "强制只读，覆盖已保存的权限")
+	f.BoolVar(&spec.Notify, "notify", false, "通知当前 Codex、agy 或 Claude 会话，检查通过时静默")
+	f.BoolVar(&spec.AutoFix, "auto-fix", false, "用户明确要求才启用修复闭环，由发起方判断和修复")
+	f.BoolVar(&spec.Review, "review", false, "独立只读代码审查，返回审查结论")
+	f.IntVar(&spec.MaxRounds, "max-rounds", 0, "闭环轮数，默认 3，含首次检查")
+	f.StringVar(&spec.Binding, "callback-key", "", "当前会话的临时绑定")
 	f.BoolVar(&spec.Retest, "retest", false, "独立只读复测并提取结论")
 	f.BoolVar(&spec.Write, "write", false, "请求编辑")
 	f.BoolVar(&spec.Ephemeral, "ephemeral", false, "不保留外部会话，仅支持新建 Codex / Claude 任务")
@@ -84,16 +92,46 @@ func ask(ctx context.Context, s api.Service, cmd string, args []string) error {
 	f.IntVar(&spec.Priority, "priority", 0, "优先级 -100 至 100")
 	f.IntVar(&spec.Retries, "retries", 0, "每个执行器的额外尝试 0 至 5 次")
 	timeout := f.Duration("timeout", 30*time.Minute, "每个执行器的总时限，例如 10m")
+	f.BoolVar(&spec.AutoResume, "auto-resume", false, "中断后续接原会话")
+	f.BoolVar(&spec.RequirePass, "require-pass", false, "等待所有检查依赖 PASS")
+	f.IntVar(&spec.CheckpointSeconds, "checkpoint-seconds", 0, "定期保存工作区已跟踪文件")
+	f.IntVar(&spec.QuotaThreshold, "quota-threshold", 0, "剩余额度百分比预警线")
+	f.BoolVar(&spec.Takeover, "takeover", false, "失败时允许组员接手")
+	f.StringVar(&spec.DoneMarker, "done-marker", "", "最后一行完成标记")
+	f.IntVar(&spec.MaxTurns, "max-turns", 0, "等待完成标记的最大轮数，默认 3")
+	f.BoolVar(&spec.ExternalNotify, "external-notify", false, "发送外部结束通知")
+	skills := f.String("capabilities", "", "auto 匹配所需能力，逗号分隔")
 	async := f.Bool("async", false, "提交后立即返回")
 	depends := f.String("depends", "", "前置任务号，逗号分隔")
+	f.IntVar(&spec.IdleSeconds, "idle-seconds", 0, "多久无进展提示，默认 300 秒")
+	f.StringVar(&spec.OnStall, "on-stall", "", "warn 提示，fail 中止该执行器")
+	f.StringVar(&spec.TargetSession, "target-session", "", "续接已绑定的真实会话")
+	quota := f.String("quota-fallback", "", "额度耗尽时接力的工具，逗号分隔")
 	fallback := f.String("fallback", "", "失败后按顺序接力，逗号分隔")
 	verify := f.String("verify", "", "本地验证命令，如 'go test ./...' 或 JSON argv")
 	if err = f.Parse(args); err != nil {
 		return err
 	}
+	maxSet, idleSet := false, false
+	f.Visit(func(opt *flag.Flag) {
+		if opt.Name == "idle-seconds" {
+			idleSet = true
+		}
+		if opt.Name == "max-rounds" {
+			maxSet = true
+		}
+		if opt.Name == "write" && !spec.Write {
+			spec.ReadOnly = true
+		}
+	})
 	if *timeout < time.Second || *timeout > 24*time.Hour {
 		return errors.New("timeout must be 1s..24h")
 	}
+	if idleSet && spec.IdleSeconds < 1 {
+		return errors.New("idle-seconds must be positive")
+	}
+	spec.Capabilities = csv(*skills)
+	spec.QuotaFallback = csv(*quota)
 	spec.Timeout = int(timeout.Seconds())
 	spec.Depends, spec.Fallback = csv(*depends), csv(*fallback)
 	if *verify != "" {
@@ -105,11 +143,17 @@ func ask(ctx context.Context, s api.Service, cmd string, args []string) error {
 			spec.Verify = strings.Fields(*verify)
 		}
 	}
+	if cmd == "recheck" {
+		spec.AutoFix = true
+	}
+	if maxSet && spec.MaxRounds < 1 {
+		return errors.New("max-rounds must be positive")
+	}
 	spec.Prompt, err = content(f.Args())
 	if err != nil {
 		return err
 	}
-	if strings.TrimSpace(spec.Prompt) == "" {
+	if strings.TrimSpace(spec.Prompt) == "" && cmd != "recheck" {
 		return errors.New("supply a prompt or - for stdin")
 	}
 	if cmd == "handoff" {

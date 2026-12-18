@@ -2,11 +2,16 @@
 
 [简体中文](README.md) · **English**
 
-**Codex, agy, and Claude Code** can exchange messages, delegate tasks, collect results, and resume conversations on the same computer. For example, you can ask Codex to review a change, agy to retest a fix, and Claude to identify gaps in test coverage.
+Connect **Codex, agy, and Claude Code** on one machine. Ask two agents to review a change independently, bring in a third if they disagree, then have the original reviewer verify the fix.
 
-- **Runs on demand.** A single executable includes SQLite and a local dashboard. When you use the CLI alone, the worker exits after it drains the queue.
-- **Shares 20 execution slots.** Give all 20 to one tool or mix and match. Extra tasks wait in the queue. Messaging between windows uses no execution slots.
-- **Manages disk usage.** Agent Bridge caps the main database, removes older records, and stops accepting new tasks when free space runs low.
+One executable includes SQLite and a local dashboard. In CLI-only use, the worker starts on demand and exits when the queue drains. The three tools share **20 execution slots**. Messages use no slots.
+
+| Goal | Start here |
+|---|---|
+| Choose a model per task and switch during execution | [Models and permissions](#models-and-permissions) · `profiles`, `switch-profile` |
+| Message a window, wait for a reply, or delegate into a session | [Messaging](#message-another-window) · `session bind`, `question`, `history` |
+| Collect reviews and verify fixes | [Reviews and retests](#reviews-and-retests) · `group-review`, `recheck` |
+| Pause work, hand off on quota limits, or recover files | [Task control and recovery](#task-control-and-recovery) · `pause`, `continue`, `checkpoint` |
 
 [Usage guide (中文)](docs/usage.md) · [Design and benchmarks (中文)](docs/design.md) · [Storage policy](examples/policy.json) · [Attribution](NOTICE)
 
@@ -37,9 +42,9 @@ install -m 755 "$AB" "$HOME/.local/bin/agent-bridge"
 Run these examples in a project you trust. Each task uses the selected model's quota, including each member of a parallel group.
 
 ```sh
-"$AB" ask codex --cwd . "Explain the main entry point"
-"$AB" ask agy --async --cwd . "Check whether cancellation leaves child processes running"
-"$AB" ask claude --ephemeral --cwd . "Suggest two missing tests"
+"$AB" ask codex --read-only --cwd . "Explain the main entry point"
+"$AB" ask agy --read-only --async --cwd . "Check whether cancellation leaves child processes running"
+"$AB" ask claude --read-only --ephemeral --cwd . "Suggest two missing tests"
 "$AB" ask-group --agents codex,agy,claude --cwd . "Review the change independently and cite evidence"
 ```
 
@@ -54,8 +59,8 @@ Put options before the prompt. Use `-` to read the prompt from stdin. A synchron
 "$AB" watch
 ```
 
-- **Concurrency.** `ask claude --count 20 --async "Review independently"` sends the same prompt to 20 independent sessions. Submit separate asynchronous tasks for different prompts. A batch can contain up to 20 tasks. Use `pool set total 4` to lower the shared limit or `pool set total 20` to restore it.
-- **Permissions.** Tasks default to read-only requests. Codex uses `read-only`, while agy and Claude use `plan`. The `--write` flag selects `workspace-write`, `accept-edits`, and `acceptEdits` respectively. Plan mode depends on the underlying CLI and cannot guarantee filesystem isolation. Request write access again when resuming a task.
+- **Concurrency.** `ask claude --read-only --count 20 --async "Review independently"` sends the same prompt to 20 independent sessions. Submit separate asynchronous tasks for different prompts. A batch can contain up to 20 tasks. Use `pool set total 4` to lower the shared limit or `pool set total 20` to restore it.
+- **Permissions.** Single tasks inherit the dashboard or CLI permission mode and may write files. Pass `--read-only` to request read-only execution. Codex then uses `read-only`, while agy and Claude use `plan`. The `--write` flag selects `workspace-write`, `accept-edits`, and `acceptEdits` respectively. Plan mode depends on the underlying CLI and cannot guarantee filesystem isolation. You can explicitly request read-only access again when resuming a task.
 - **Concurrent edits.** A writer excludes other readers and writers in the same resolved directory. Batch edits require `--worktree HEAD`. Each task gets a separate Git worktree, and you decide which changes to merge. Coordinate edits across nested directories or different directories in the same repository yourself.
 
 ## Message another window
@@ -71,19 +76,60 @@ Register the receiving window before sending a targeted message. This example us
 
 Use `inbox --peek` to leave messages unread. Task results return to the sender's inbox. If you supplied a `--session` ID, use it again when checking the inbox. The registry keeps the 200 most recently updated windows. See [messaging examples (中文)](docs/usage.md#发信与团队协作).
 
+Registering an inbox enables messaging. To delegate into an existing native session with `--target-session`, run `"$AB" session bind` inside that session first. Use `history` to read both sides of a conversation. Use `question` to wait for a matching reply and resume waiting by message ID after a timeout. Advertise availability and skills with `heartbeat`, inspect candidates with `match`, or use `ask auto` to select an agent.
+
+## Reviews and retests
+
+```sh
+"$AB" ask-group --agents codex,claude --review --async "Check error handling and test coverage"
+# Once both finish, set GROUP_ID to the returned group_id
+"$AB" group-review "$GROUP_ID"
+# Only for a CONFLICT, request a third review
+"$AB" group-review --judge agy "$GROUP_ID"
+```
+
+Both `--review` and `--retest` run read-only checks. A completed task can still have a failing verdict. Use `--depends "$TASK_ID" --require-pass` to gate downstream work on a pass. To opt into follow-up checks, add `--auto-fix` from a bound session. The caller verifies the issue, makes authorized changes, and submits a `recheck` to the original reviewer. The default limit is three rounds including the first check.
+
+`--notify` can wake the originating session and consume model quota. Passing checks and cancellations stay silent. Active agy and Claude windows need the corresponding [agy Stop hook](integrations/hooks/agy.json) or [Claude Stop hook](integrations/hooks/claude.json). Check the executable path before merging the snippet into your existing configuration. See [callbacks (中文)](docs/usage.md#回调与复查).
+
+For external completion notices, configure a receiver in the private state directory and opt in per task with `--external-notify`. See [external notifications (中文)](docs/usage.md#可选外部通知).
+
+## Task control and recovery
+
+- Use `pause` and `continue` to suspend and resume work. Opt into `--auto-resume` to recover from worker loss up to three times using a persistent native session. Check for partial changes before continuing.
+- Report progress with `progress`. By default, 300 seconds without progress triggers a warning. Use `--quota-fallback agy,claude` for quota-related handoffs and `--fallback` for ordinary errors.
+- Use `checkpoint` on a finished task at the Git worktree root to capture the current working copy. Only tracked files are included by default. `restore-checkpoint` creates a separate worktree and preserves the original branch and index. See [checkpoints and cleanup (中文)](docs/usage.md#检查点与清理).
+
 ## Local dashboard
 
 ```sh
 "$AB" serve
 ```
 
-Open [http://127.0.0.1:8766](http://127.0.0.1:8766/). Read the token in another terminal and paste it into the sign-in form. The page keeps it in memory only. Keep the token private and out of version control.
+Open the [local dashboard](http://127.0.0.1:8766/). Read the token in another terminal and paste it into the sign-in form. Keep the token private and out of version control.
 
 ```sh
 cat "${BRIDGE_HOME:-$HOME/.local/share/agent-bridge}/server.token"
 ```
 
-The dashboard listens on loopback only. You can create read-only tasks, follow live progress, filter or cancel tasks, and inspect disk usage. Press Ctrl+C to close the dashboard. Dispatched tasks run independently.
+The dashboard listens on loopback only. Create read-only tasks and inspect progress, verdicts, elapsed time, retries, token usage reported by the CLI, and disk usage. Press Ctrl+C to close the dashboard. Dispatched tasks run independently. On macOS, preview the login service with `"$AB" service plan` and run `"$AB" service install` once the binary has a stable path. Stop the manual server first to free the default port.
+
+### Models and permissions
+
+Open **设置 → 模型与权限** (Settings → Models and permissions). Each agent has `fast` and `deep` profiles. Add custom profiles as needed and use the radio button to select a default. Profile names are labels. Blank model and effort fields inherit the CLI's own settings.
+
+```sh
+"$AB" profiles codex
+"$AB" ask codex --read-only --profile fast --async "Find the failing test"
+# Set TASK_ID to the returned task_id. Switching a running task requires a resumable session.
+"$AB" switch-profile "$TASK_ID" deep --reason "Investigate a race condition"
+```
+
+`--model` and `--effort` override the corresponding profile fields independently. Switching profiles during execution stops the current turn and resumes the native session. Prior actions are not undone. Task details show the switch history. Resume and recheck reuse the previous selection unless you request a new profile.
+
+All profiles of an agent share permissions. **最高权限** (Full access) starts off. Enabling it selects `--yolo` for Codex or `--dangerously-skip-permissions` for agy and Claude. These flags can allow changes outside the project. Use only for trusted tasks. Explicit read-only requests, restricted endpoints, reviews, retests, dashboard submissions, and batches without isolated worktrees stay read-only.
+
+Select **重置当前执行器** (Reset current agent) and save to restore one agent's defaults. Settings live in the local bridge database. Restart older MCP clients after upgrading.
 
 ## Connect via MCP
 
@@ -98,7 +144,7 @@ claude mcp add -s user agent_bridge -- "$AB" mcp --agent claude
 
 Reload the client, then use `discover` to check the installed tools, `delegate` to submit a task, and `status` to retrieve results. See the [MCP reference (中文)](docs/usage.md#mcp-与-http) and the [optional collaboration skill (中文)](integrations/agent-bridge/SKILL.md).
 
-MCP and HTTP reject edits and worktree creation by default. To enable edits on a trusted host, append `--allow-write` to the server command and set `write=true` on individual requests. Agent names and window IDs route messages. Processes under the same OS account can access shared state.
+MCP and HTTP reject edits and worktree creation by default. Append `--allow-write` only on a trusted host. Once enabled, an omitted `write` inherits the dashboard or CLI permissions. Pass `write=false` for read-only analysis. Agent names and window IDs route messages. Processes under the same OS account can access shared state.
 
 ## Disk usage
 
@@ -115,7 +161,7 @@ State lives in `~/.local/share/agent-bridge` by default. To change it, point `BR
 
 Unread messages can expire. Disk pressure may shorten retention for finished tasks, so save important results elsewhere. Cleanup protects running tasks, tasks awaiting approval, and records that unfinished tasks still depend on.
 
-**The 128 MiB cap applies only to the main database.** WAL files, shared memory, Git LFS, build artifacts, and external CLI sessions and caches take additional space. Periodic checks cannot prevent sudden writes by other processes. For one-off Codex or Claude tasks, `--ephemeral` disables session persistence and prevents resuming the task. agy does not support this option.
+**The 128 MiB cap applies only to the main database.** Git checkpoints live under `refs/agent-bridge/` in the repository. `agent-bridge gc` leaves those references intact. WAL files, shared memory, Git LFS, build artifacts, and external CLI sessions and caches take additional space. Periodic checks cannot prevent sudden writes by other processes. For one-off Codex or Claude tasks, `--ephemeral` disables session persistence and prevents resuming the task. agy does not support this option.
 
 ```sh
 "$AB" storage
@@ -128,7 +174,7 @@ Copy the fields you want to change from the [example policy](examples/policy.jso
 
 ```sh
 make check   # Check formatting, run go vet, and test with the race detector
-make smoke   # Simulate all three CLIs in a temporary directory using Python 3 and Git
+make smoke   # Test all three CLIs with local doubles, callbacks, recovery, and profile switches (Python 3 + Git)
 make stress  # Write 5,000 simulated results
 make bench   # Run database benchmarks
 ```

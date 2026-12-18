@@ -1,0 +1,15 @@
+{
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$HOME/.local/bin/agent-bridge\" hook claude",
+            "timeout": 1800
+          }
+        ]
+      }
+    ]
+  }
+}

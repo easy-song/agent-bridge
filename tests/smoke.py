@@ -281,6 +281,93 @@ def test_parallel_tasks(request):
         assert {m['task_id'] for m in receipts} == {j['task_id'] for j in expected}
     print('✓ one MCP submission ran 20 live mock Claude processes, job 21 queued and took the first free slot')
 
+def test_settings():
+    def rejected(code, *args, **kwargs):
+        try:
+            fetch(*args, **kwargs)
+        except urllib.error.HTTPError as ex:
+            assert ex.code == code, ex.code
+            return
+        raise AssertionError('accepted invalid settings')
+    def inspect(agent, *args):
+        out = run('ask', agent, *args, 'inspect-settings')
+        return json.loads(out[4:] if out.startswith('ACP ') else out)
+    def fetch(body=None, auth=True):
+        headers = {'Content-Type':'application/json'}
+        if auth:
+            headers['Authorization'] = 'Bearer ' + (home/'server.token').read_text().strip()
+        req = urllib.request.Request(url+'settings', headers=headers,
+                                     data=json.dumps(body).encode() if body is not None else None)
+        return json.load(urllib.request.urlopen(req, timeout=5))
+    def serve():
+        proc = subprocess.Popen([binpath,'serve','--addr','127.0.0.1:0'], cwd=root,
+                                env=env, stderr=subprocess.PIPE, text=True)
+        return proc, proc.stderr.readline().split()[0]
+    agents = ['codex', 'agy', 'claude']
+    p, url = serve()
+    try:
+        rejected(401, auth=False)
+        rejected(401, [dict(agent='agy', full_access=True)], auth=False)
+        rejected(400, [dict(agent='codex', effort='invalid')])
+        rejected(400, [dict(agent='agy', model='--bogus')])
+        rejected(400, [dict(agent='claude', mode='full')])
+        rejected(400, [dict(agent='codex', command='bogus')])
+        before = fetch()['agents']
+        for a in agents:
+            assert before[a]['revision'] == 0 and not before[a]['full_access']
+            r = inspect(a)
+            assert not r['read'] and not r['options']
+            assert not set(r['args']).intersection(['-s','--permission-mode','--effort','--model',
+                                                    '--yolo','--dangerously-skip-permissions','-c'])
+        saved = [dict(agent=a, model='sample-'+a, effort='high', full_access=True) for a in agents]
+        assert fetch(saved)['saved']
+        rejected(409, saved)
+        p.terminate()
+        p.wait(timeout=5)
+        p, url = serve()
+        profiles = fetch()['agents']
+        assert all(x['revision'] == 1 and x['full_access'] for x in profiles.values())
+        full_flag = {'codex':'--yolo','agy':'--dangerously-skip-permissions','claude':'--dangerously-skip-permissions'}
+        for a in agents:
+            r = inspect(a)
+            assert not r['read'] and full_flag[a] in r['args'], r
+            if a == 'agy':
+                assert r['options'] == {'thought_level':'high','model':'sample-agy'}, r
+            else:
+                assert r['args'][r['args'].index('--model')+1]=='sample-'+a
+                assert ('model_reasoning_effort="high"' if a=='codex' else 'high') in r['args']
+            r = inspect(a, '--read-only')
+            assert r['read'] and full_flag[a] not in r['args'], r
+            if a == 'agy':
+                assert r['options']['mode']=='plan'
+            else:
+                assert ('plan' if a=='claude' else 'read-only') in r['args']
+        r = inspect('agy', '--model', 'custom', '--effort', 'low')
+        assert r['options']=={'model':'custom','thought_level':'low'}
+        r = inspect('codex','--write=false')
+        assert r['read'] and '--yolo' not in r['args']
+        run('ask','codex','--write','--read-only','conflict',ok=False)
+        frozen = call('ask','codex','--hold','inspect-settings')['task_id']
+        group = call('ask-group','--async','inspect-settings')
+        for job in group:
+            done = call('wait',job['task_id'])
+            assert done['spec']['launch_mode']=='read' and not done['write'],done
+        fallback = call('ask','codex','--async','--fallback','claude','fail-test')
+        done = call('wait',fallback['task_id'])
+        assert done['agent']=='claude' and done['spec']['model']=='sample-claude'
+        assert fetch([dict(agent=a, mode='edit', revision=1) for a in agents])['saved']
+        assert call('status',frozen)['spec']['launch_mode']=='full'
+        call('cancel',frozen)
+        assert 'workspace-write' in inspect('codex')['args']
+        assert 'acceptEdits' in inspect('claude')['args']
+        assert inspect('agy')['options']=={'mode':'accept-edits'}
+        assert fetch([dict(agent=a, revision=2) for a in agents])['saved']
+        assert inspect('agy')['options']=={}
+    finally:
+        p.terminate()
+        p.wait(timeout=5)
+    print('✓ persisted settings, CLI inheritance, all three full-access switches, read-only precedence, fallback and reset')
+
 def test_http():
     p = subprocess.Popen([binpath,'serve','--addr','127.0.0.1:0'],cwd=root,env=env,stderr=subprocess.PIPE,text=True)
     try:
@@ -313,7 +400,7 @@ def test_http():
         p.wait(timeout=5)
     print('✓ HTTP auth, redaction, event stream and JSON-RPC')
 
-for test in (test_concurrent, test_agents, test_queue, test_callback, test_worktrees, test_mcp, test_window_mail, test_http):
+for test in (test_concurrent, test_agents, test_queue, test_callback, test_worktrees, test_mcp, test_window_mail, test_http, test_settings):
     test()
 wait_for(worker_idle)
 print('✓ no resident worker or unbounded log files')

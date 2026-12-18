@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/hex"
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -36,13 +35,19 @@ func Worktree(ctx context.Context, repo, path, rev string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return err
 	}
-	if _, err := os.Lstat(path); !os.IsNotExist(err) {
-		return fmt.Errorf("worktree destination already exists or is inaccessible: %s", path)
-	}
-	_, err := git(ctx, repo, "worktree", "add", "--detach", path, rev)
-	return err
+	return addTree(ctx, repo, path, rev)
 }
 func Cleanup(ctx context.Context, repo, path, rev string) error {
+	return withRepoLock(ctx, repo, func() error { return cleanupLocked(ctx, repo, path, rev) })
+}
+func cleanupLocked(ctx context.Context, repo, path, rev string) error {
+	if err := CheckClean(ctx, path, rev); err != nil {
+		return err
+	}
+	_, err := git(ctx, repo, "worktree", "remove", path)
+	return err
+}
+func CheckClean(ctx context.Context, path, rev string) error {
 	head, err := Revision(ctx, path, "HEAD")
 	if err != nil {
 		return err
@@ -57,8 +62,7 @@ func Cleanup(ctx context.Context, repo, path, rev string) error {
 	if status != "" {
 		return errors.New("refusing to remove a worktree with changed, untracked or ignored files")
 	}
-	_, err = git(ctx, repo, "worktree", "remove", path)
-	return err
+	return nil
 }
 
 // Estimate checkout cost before copying files. Round blobs up to 4 KiB and
