@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="100" height="100">
+  <title>Agent Bridge · 映月</title>
+  <defs>
+    <linearGradient id="silk" x1=".07" x2=".89" y1="1" y2=".07">
+      <stop stop-color="#ff5722"/><stop offset=".56" stop-color="#ff8836"/><stop offset="1" stop-color="#ffbe64"/>
+    </linearGradient>
+    <linearGradient id="fold" x1=".5" x2=".76" y1=".17" y2="1">
+      <stop stop-color="#9e2c0c"/><stop offset=".55" stop-color="#f45516"/><stop offset="1" stop-color="#ff9136"/>
+    </linearGradient>
+    <clipPath id="bridge">
+      <path d="M11 51C26 51 28 21 50 21S74 51 89 51V61H70A20 20 0 0 0 30 61H11Z"/>
+    </clipPath>
+  </defs>
+  <rect width="100" height="100" rx="24" fill="#17181b"/>
+  <g fill="url(#silk)">
+    <g clip-path="url(#bridge)">
+      <rect width="100" height="61" fill="url(#fold)"/>
+      <path d="M9 61V20H69V25C38 25 35 61 23 61Z"/>
+    </g>
+    <path d="M19 67H30.921A20 20 0 0 0 69.079 67H81C60 92 40 92 19 67Z"/>
+  </g>
+</svg>

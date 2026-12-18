@@ -1,0 +1,26 @@
+.tools/
+bin/
+*.db*
+*.log
+.DS_Store
+coverage.out
+
+# Local configuration, credentials and generated state
+.env
+.env.*
+!.env.example
+*.token
+*.pem
+*.key
+*.p12
+*.pfx
+*.sqlite*
+/policy.json
+/.agent-bridge/
+/worktrees/
+/.idea/
+/.vscode/
+__pycache__/
+
+# Design drafts stay local. The shipped icon lives in internal/web/static/.
+/docs/icon-preview/

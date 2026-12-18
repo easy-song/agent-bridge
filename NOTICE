@@ -1,0 +1,17 @@
+Agent Bridge
+
+This local implementation uses the agent-bridge-demo checkout as a behavioral
+reference for delegation, the three agent protocols and callback conventions.
+It replaces the demo's board, workers and front ends. No demo executable or
+runtime data is required.
+
+Reference project attribution:
+dok3orchestrator (德三协调器)
+Copyright (c) 2026 LeeYudok
+Originally developed by LeeYudok.
+Upstream: https://github.com/LeeYudok/dok3orchestrator
+Reference revision: b8278257a9d3c082d3f80d26baad5a33bf4d3704
+Reference license: docs/licenses/demo-Apache-2.0.txt
+
+The executable includes Go, fsnotify, go-sqlite3 (with SQLite) and x/sys.
+Their license notices are under docs/licenses/.

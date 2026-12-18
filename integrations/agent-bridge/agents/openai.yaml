@@ -1,0 +1,6 @@
+interface:
+  display_name: "Agent Bridge"
+  short_description: "按需让 Codex、agy 和 Claude Code 分工并汇总结果"
+  default_prompt: "请用 $agent-bridge 按需要分工，验证后汇总结果。"
+policy:
+  allow_implicit_invocation: false

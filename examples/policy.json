@@ -1,0 +1,10 @@
+{
+  "database_mb": 128,
+  "min_free_mb": 2048,
+  "keep_days": 14,
+  "tasks": 500,
+  "messages": 1000,
+  "events": 5000,
+  "worktrees": 20,
+  "worktree_mb": 1024
+}
