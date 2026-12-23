@@ -8,7 +8,8 @@ One executable includes SQLite and a local dashboard. In CLI-only use, the worke
 
 | Goal | Start here |
 |---|---|
-| Coordinate multiple agents from a chat | [Companion skill](#companion-skill) · `$agent-bridge` |
+| Take a requirement through implementation and acceptance | [Agent Team](skill/README.en.md#agent-team) · `$agent-team` |
+| Assign work to specific agents and collect results | [Agent Bridge](skill/README.en.md#agent-bridge) · `$agent-bridge` |
 | Choose a model per task and switch during execution | [Models and permissions](#models-and-permissions) · `profiles`, `switch-profile` |
 | Message a window, wait for a reply, or delegate into a session | [Messaging](#message-another-window) · `session bind`, `question`, `history` |
 | Collect reviews and verify fixes | [Reviews and retests](#reviews-and-retests) · `group-review`, `recheck` |
@@ -147,31 +148,16 @@ Reload the client, then use `discover` to check the installed tools, `delegate` 
 
 MCP and HTTP reject edits and worktree creation by default. Append `--allow-write` only on a trusted host. Once enabled, an omitted `write` inherits the dashboard or CLI permissions. Pass `write=false` for read-only analysis. Agent names and window IDs route messages. Processes under the same OS account can access shared state.
 
-## Companion skill
+## Companion skills
 
-Use the [agent-bridge skill (中文)](skill/agent-bridge/SKILL.md) to describe the division of work in a chat. The initiating agent delegates tasks, verifies the results, and reports disagreements. The skill requires explicit invocation. CLI-only users can skip it.
+- **[Agent Team](skill/README.en.md#agent-team)** starts with a requirement, defines acceptance criteria, divides work as needed, and checks the integrated result. You can also ask for a plan only.
+- **[Agent Bridge](skill/README.en.md#agent-bridge)** lets you specify who does what, which model profile to use, and which files may change. The initiating agent verifies and summarizes the findings.
 
-### Installation
+Try this prompt in Codex. CLI-only users can skip skill installation.
 
-1. [Connect via MCP](#connect-via-mcp) in the client that will initiate tasks. Use `agent_bridge` (underscore) for the MCP server and `agent-bridge` (hyphen) for the skill.
-2. Run the following from the repository root. The example uses the Codex user skills directory. For Claude Code, replace the first line with `skills="$HOME/.claude/skills"`. For agy, use the skills directory configured in your client. Install once if your clients share a directory.
+> $agent-team Implement order cancellation. Retrying a cancellation must release inventory only once. Define acceptance criteria, implement the change, and report what you verified and what remains untested. Do not commit or push.
 
-```sh
-skills="$HOME/.codex/skills"
-mkdir -p "$skills" &&
-  mkdir "$skills/agent-bridge" &&
-  cp -R skill/agent-bridge/SKILL.md skill/agent-bridge/agents "$skills/agent-bridge/"
-```
-
-3. Reload your client and look for `agent-bridge` in the skill list. The commands stop if the destination already exists. To upgrade, check for local edits before replacing [SKILL.md](skill/agent-bridge/SKILL.md) and [agents/openai.yaml](skill/agent-bridge/agents/openai.yaml).
-
-### Using the skill in a chat
-
-In Codex, try the prompt below. In other clients, select `agent-bridge` from the skill menu and describe the task.
-
-> $agent-bridge Ask agy to check edge cases in this change and Claude to review test coverage. Keep both tasks read-only. Verify the findings and rank them by risk, with file names and line numbers.
-
-To check the connection first, ask the skill to run only `discover` and `pool` without delegating tasks. Delegation uses model quota. For edits, specify which files may change and enable write access on the MCP server. Requesting a notification alone does not authorize repairs. See [callbacks and rechecks (中文)](docs/usage.md#回调与复查).
+[Skill guide and examples](skill/README.en.md) · [Installation and upgrades](skill/README.en.md#installation-and-upgrades) · [Check the connection](skill/README.en.md#check-the-connection)
 
 ## Disk usage
 

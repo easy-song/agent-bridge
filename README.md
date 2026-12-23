@@ -8,7 +8,8 @@
 
 | 想做什么 | 从这里开始 |
 |---|---|
-| 在对话中直接让多个 Agent 分工 | [配套技能](#配套技能) · `$agent-bridge` |
+| 从需求推进到开发和验收 | [Agent Team](skill/README.md#agent-team) · `$agent-team` |
+| 指定谁来做什么，收回结果 | [Agent Bridge](skill/README.md#agent-bridge) · `$agent-bridge` |
 | 给不同任务选模型，执行中切换档位 | [模型与权限](#模型与权限) · `profiles`、`switch-profile` |
 | 给已有窗口发消息、等回复或派任务 | [窗口间通信](#窗口间通信) · `session bind`、`question`、`history` |
 | 收集多人意见，修复后交回验证 | [审查与复测](#审查与复测) · `group-review`、`recheck` |
@@ -149,29 +150,14 @@ MCP 和 HTTP 默认拒绝编辑与创建工作树。仅在受信任的服务上�
 
 ## 配套技能
 
-[agent-bridge 技能](skill/agent-bridge/SKILL.md)让你在对话中直接描述分工。发起方负责派发任务、核对结果和汇总分歧。只有明确调用时才启用，日常对话不会自动派活。只用命令行时可以跳过安装。
+- **[Agent Team](skill/README.md#agent-team)** 适合从一份需求开始。它会梳理验收标准，按需分工，在整合后的版本上验证结果。也可以只出方案。
+- **[Agent Bridge](skill/README.md#agent-bridge)** 适合已经明确分工的任务。你可以指定执行器、模型档位和读写范围，让发起方汇总各自的证据。
 
-### 安装
+在 Codex 中可以这样发起需求。只用命令行时可以跳过技能安装。
 
-1. 在发起协作的客户端[接入 MCP](#接入-mcp)，服务名使用 `agent_bridge`（下划线）。技能名是 `agent-bridge`（连字符）。
-2. 在仓库根目录执行以下命令。示例使用 Codex 的用户技能目录。Claude Code 可将第一行换成 `skills="$HOME/.claude/skills"`。agy 使用其配置中加载的技能目录。多个客户端共用同一目录时只需安装一次。
+> $agent-team 请实现订单取消功能。重复请求只能释放一次库存。先梳理验收标准，再开发和验证，列出还没验证的情况。不要提交或推送。
 
-```sh
-skills="$HOME/.codex/skills"
-mkdir -p "$skills" &&
-  mkdir "$skills/agent-bridge" &&
-  cp -R skill/agent-bridge/SKILL.md skill/agent-bridge/agents "$skills/agent-bridge/"
-```
-
-3. 重新加载客户端，在技能列表中查找 `agent-bridge`。如果安装目录已存在，上面的命令会停止，避免覆盖已有版本。升级时请先核对本地修改，再更新 [SKILL.md](skill/agent-bridge/SKILL.md) 和 [agents/openai.yaml](skill/agent-bridge/agents/openai.yaml)。
-
-### 在对话中使用
-
-在 Codex 中输入下面的提示。其他客户端可从技能菜单选择 `agent-bridge`，再输入任务要求。
-
-> $agent-bridge 请让 agy 检查这次改动的边界条件，让 Claude 检查测试覆盖。两边都只读。你核实后按风险排序，列出文件和行号。
-
-要先验证连接，可以要求「只用 `discover` 和 `pool` 检查可用工具与空闲名额，不派发任务」。实际派活会消耗模型额度。需要编辑时请说清允许修改的范围，并确认 MCP 已启用写入。只要求通知不会授权自动修复，详见[回调与复查](docs/usage.md#回调与复查)。
+[技能介绍与更多示例](skill/README.md) · [安装与升级](skill/README.md#安装与升级) · [检查连接](skill/README.md#检查连接)
 
 ## 磁盘保护
 

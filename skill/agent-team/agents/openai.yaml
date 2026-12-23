@@ -1,0 +1,4 @@
+interface:
+  display_name: "Agent Team · 需求交付"
+  short_description: "按需求复杂度组织开发与独立验收，跟进实现、联调和交付证据"
+  default_prompt: "用 $agent-team 把这份需求做到可交付，按需分工，完成开发、审查和测试，告诉我哪些已经验证、哪些还没验证。"
