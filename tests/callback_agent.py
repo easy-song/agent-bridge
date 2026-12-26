@@ -49,7 +49,7 @@ def check(prompt, resumed=False):
         count = len(stage.read_text()) if stage.exists() else 0
         assert count <= 2
         assert resumed == (count > 0)
-        assert choice['profile'] == ('deep' if count == 1 else 'fast')
+        assert choice['profile'] == ['standard','deep','lite'][count]
         model, effort = choice['model'], choice['effort']
         if 'exec' in args:
             assert model in args and 'model_reasoning_effort="' + effort + '"' in args
@@ -60,7 +60,7 @@ def check(prompt, resumed=False):
         if count == 2:
             return 'switched twice'
         stage.write_text('x' * (count+1))
-        subprocess.run([binary,'switch-profile','deep' if count==0 else 'fast','--reason','self decision'],stdout=subprocess.DEVNULL)
+        subprocess.run([binary,'switch-profile','deep' if count==0 else 'lite','--reason','self decision'],stdout=subprocess.DEVNULL)
         time.sleep(5)
         raise AssertionError('worker did not interrupt previous turn')
     if 'switch-fixture' in prompt:

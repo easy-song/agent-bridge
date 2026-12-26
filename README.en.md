@@ -118,11 +118,20 @@ The dashboard listens on loopback only. Create read-only tasks and inspect progr
 
 ### Models and permissions
 
-Open **设置 → 模型与权限** (Settings → Models and permissions). Each agent has `fast` and `deep` profiles. Add custom profiles as needed and use the radio button to select a default. Profile names are labels. Blank model and effort fields inherit the CLI's own settings.
+Open **设置 → 模型与权限** (Settings → Models and permissions). Each agent has three built-in profiles. Add custom profiles as needed and use the radio button to select a default. Blank model and effort fields inherit the CLI's own settings.
+
+| Profile | When to use it |
+|---|---|
+| `deep` | Design decisions, concurrency issues and complex debugging |
+| `standard` (initial default) | Everyday development, test design and code review |
+| `lite` | Following a template, running specified checks and summarizing results |
+
+Upgrades carry the old `fast` settings over to `standard`. The old name still works as an alias. A new `lite` profile starts with the standard model and `low` effort. Existing `lite` settings are preserved. You can edit each profile independently.
 
 ```sh
 "$AB" profiles codex
-"$AB" ask codex --read-only --profile fast --async "Find the failing test"
+"$AB" ask agy --read-only --profile lite "List failed tests from the existing report"
+"$AB" ask codex --read-only --profile standard --async "Find the cause of the failure"
 # Set TASK_ID to the returned task_id. Switching a running task requires a resumable session.
 "$AB" switch-profile "$TASK_ID" deep --reason "Investigate a race condition"
 ```

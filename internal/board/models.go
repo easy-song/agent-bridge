@@ -48,6 +48,7 @@ func (b *Board) modelDetails(t *Task) error {
 		if e := rows.Scan(&m.Agent, &m.Profile, &m.Model, &m.Effort, &m.Reason, &m.Created); e != nil {
 			return e
 		}
+		m.Profile = profileName(m.Profile)
 		t.Changes = append(t.Changes, m)
 	}
 	return rows.Err()
@@ -72,13 +73,13 @@ func chooseProfile(tx *sql.Tx, s *Spec, name string) error {
 	if e != nil {
 		return e
 	}
-	s.Profile, s.Model, s.Effort = name, choice.Model, choice.Effort
+	s.Profile, s.Model, s.Effort = choice.DefaultProfile, choice.Model, choice.Effort
 	for a, alt := range s.Alternates {
 		cfg, e := loadSettings(tx, a)
 		if e != nil {
 			return e
 		}
-		v, e := cfg.FallbackProfile(name)
+		v, e := cfg.FallbackProfile(s.Profile)
 		if e != nil {
 			return e
 		}
@@ -88,6 +89,7 @@ func chooseProfile(tx *sql.Tx, s *Spec, name string) error {
 	return nil
 }
 func (s Settings) FallbackProfile(name string) (Settings, error) {
+	name = profileName(name)
 	if _, ok := s.Profiles[name]; !ok {
 		name = s.DefaultProfile
 	}

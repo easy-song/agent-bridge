@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"unicode"
@@ -80,8 +81,40 @@ func (s Settings) Validate() error {
 	return nil
 }
 
-// Keep the active preset mirrored in agent_settings for pre-profile clients.
-// Existing installations keep their exact old selection until edited.
+func profileName(name string) string {
+	if name == "fast" {
+		return "standard"
+	}
+	return name
+}
+
+// Older catalogs could have a custom "standard" alongside the built-in "fast".
+// Preserve both choices, including the active one, if their settings differ.
+func (s *Settings) migrateProfiles() {
+	if fast, ok := s.Profiles["fast"]; ok {
+		if custom, exists := s.Profiles["standard"]; exists && custom != fast {
+			key := "standard-legacy"
+			for i := 2; ; i++ {
+				if _, used := s.Profiles[key]; !used {
+					break
+				}
+				key = fmt.Sprintf("standard-legacy-%d", i)
+			}
+			s.Profiles[key] = custom
+			if s.DefaultProfile == "standard" {
+				s.DefaultProfile = key
+			}
+		}
+		s.Profiles["standard"] = fast
+		delete(s.Profiles, "fast")
+	}
+	s.DefaultProfile = profileName(s.DefaultProfile)
+	if _, ok := s.Profiles["lite"]; !ok && s.Profiles != nil {
+		s.Profiles["lite"] = Profile{Model: s.Profiles["standard"].Model, Effort: "low"}
+	}
+}
+
+// Migrate in memory on read. Only explicit settings saves change the database.
 func loadSettings(db queryer, agent string) (Settings, error) {
 	s := Settings{Agent: agent}
 	var encoded string
@@ -97,18 +130,18 @@ func loadSettings(db queryer, agent string) (Settings, error) {
 			return s, err
 		}
 	} else {
-		s.DefaultProfile = "fast"
-		s.Profiles = map[string]Profile{"fast": {s.Model, s.Effort}, "deep": {s.Model, s.Effort}}
+		s.DefaultProfile = "standard"
+		s.Profiles = map[string]Profile{"standard": {s.Model, s.Effort}, "deep": {s.Model, s.Effort}}
 	}
+	s.migrateProfiles()
 	return s, s.validateProfiles()
 }
 
 func (s *Settings) validateProfiles() error {
-	if _, ok := s.Profiles["deep"]; !ok {
-		return errors.New("缺少 deep 配置")
-	}
-	if _, ok := s.Profiles["fast"]; !ok {
-		return errors.New("缺少 fast 配置")
+	for _, key := range []string{"deep", "standard", "lite"} {
+		if _, ok := s.Profiles[key]; !ok {
+			return fmt.Errorf("缺少 %s 配置", key)
+		}
 	}
 	for key, p := range s.Profiles {
 		if len(key) == 0 || len(key) > 64 || strings.HasPrefix(key, "-") || strings.IndexFunc(key, unicode.IsSpace) >= 0 || strings.IndexFunc(key, unicode.IsControl) >= 0 {
@@ -133,6 +166,7 @@ func (s Settings) Resolve(name string) (Settings, error) {
 	if name == "" {
 		name = s.DefaultProfile
 	}
+	name = profileName(name)
 	p, ok := s.Profiles[name]
 	if !ok {
 		return Settings{}, fmt.Errorf("%s 没有配置 %q，请用 profiles 查看可选项", s.Agent, name)
@@ -169,6 +203,11 @@ func (b *Board) SaveSettings(changes []Settings) error {
 		s := &changes[i]
 		s.Model = strings.TrimSpace(s.Model)
 		if s.Profiles != nil {
+			s.Profiles = maps.Clone(s.Profiles)
+			if _, legacy := s.Profiles["fast"]; legacy {
+				s.migrateProfiles()
+			}
+			s.DefaultProfile = profileName(s.DefaultProfile)
 			if err := s.validateProfiles(); err != nil {
 				return err
 			}
@@ -204,9 +243,13 @@ func (b *Board) SaveSettings(changes []Settings) error {
 				s.Profiles[s.DefaultProfile] = Profile{s.Model, s.Effort}
 				if rev == 0 {
 					s.Profiles["deep"] = Profile{s.Model, s.Effort}
+					s.Profiles["lite"] = Profile{s.Model, "low"}
 				}
 			}
-			raw, err := json.Marshal(s.Profiles)
+			// Still-running older MCP processes require a fast entry on disk.
+			stored := maps.Clone(s.Profiles)
+			stored["fast"] = stored["standard"]
+			raw, err := json.Marshal(stored)
 			if err != nil {
 				return err
 			}

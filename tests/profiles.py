@@ -12,8 +12,9 @@ def exercise(agent):
     try:
         url=proc.stderr.readline().split()[0]+"settings"
         token=(c.root/"data/server.token").read_text().strip()
-        body=[dict(agent=agent,default_profile="fast",profiles={
-            "fast":dict(model="quick",effort="medium"),
+        body=[dict(agent=agent,default_profile="standard",profiles={
+            "standard":dict(model="quick",effort="medium"),
+            "lite":dict(model="small",effort="low"),
             "deep":dict(model="think",effort="high"),
             "extra":dict(model="extra",effort="xhigh")})]
         req=urllib.request.Request(url,data=json.dumps(body).encode(),headers={
@@ -28,10 +29,11 @@ def exercise(agent):
             done=c.rpc(peer,"status",task_id=t["task_id"],wait_seconds=15)
             assert done["state"]=="completed" and done["result"]=="switched twice",done
             assert done["attempt"]==3 and not done["write"]
-            assert [x["profile"] for x in done["model_history"]]==["fast","deep","fast"]
+            assert [x["profile"] for x in done["model_history"]]==["standard","deep","lite"]
+            assert done["model"]=="small" and done["effort"]=="low"
             assert done["runtime"]["input_tokens"]==123 and done["runtime"]["output_tokens"]==20
             assert done["runtime"]["retries"]==0
-            print("✓",agent,"self-switch fast → deep → fast, same session, actual launch flags and usage")
+            print("✓",agent,"self-switch standard → deep → lite, same session, actual launch flags and usage")
         finally:
             c.close(peer)
     finally:

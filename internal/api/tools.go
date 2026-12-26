@@ -63,7 +63,7 @@ func tool(name, desc, fields string, required ...string) Tool {
 		case "external_notify":
 			spec["description"] = "向本机配置的通知渠道发送任务号与最后状态，不含正文"
 		case "profile":
-			spec["description"] = "按任务自主选择 deep（深入推理）、fast（明确执行）或 profiles 中的自定义名称。未指定时沿用原任务或 Agent 默认。"
+			spec["description"] = "按任务选择 deep（深度思考）、standard（标准执行，兼容 fast）、lite（轻量执行，步骤明确且易核验）或自定义名称。未指定时沿用原任务或 Agent 默认。"
 		case "reason":
 			spec["description"] = "可选，简述为什么切换，例如遇到设计分歧或方案已明确。"
 		case "target_session":

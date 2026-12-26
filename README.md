@@ -118,11 +118,20 @@ cat "${BRIDGE_HOME:-$HOME/.local/share/agent-bridge}/server.token"
 
 ### 模型与权限
 
-在 **设置 → 模型与权限** 中选择执行器。每个执行器都有 `fast`（日常执行）和 `deep`（深度思考），也可添加自定义配置。点击左侧圆点选择默认档。档位名称本身不决定模型或强度，留空的字段沿用 CLI 设置。
+在 **设置 → 模型与权限** 中选择执行器。每个执行器都有三个内置档位，也可添加自定义配置。点击左侧圆点选择默认档，留空的字段沿用 CLI 设置。
+
+| 档位 | 适合的任务 |
+|---|---|
+| `deep` 深度思考 | 技术方案、复杂并发、疑难排查 |
+| `standard` 标准执行（初始默认） | 日常开发、测试设计、常规审查 |
+| `lite` 轻量执行 | 按模板整理、执行指定检查、汇总结果 |
+
+升级后 `fast` 沿用原配置并改名为 `standard`，旧参数仍然有效。新增的 `lite` 初始使用标准档的模型和 `low` 强度，已有同名配置会保留。三个档位可以分别调整。
 
 ```sh
 "$AB" profiles codex
-"$AB" ask codex --read-only --profile fast --async "定位失败用例"
+"$AB" ask agy --read-only --profile lite "从现有测试报告中列出失败用例"
+"$AB" ask codex --read-only --profile standard --async "定位失败原因"
 # 将 TASK_ID 设为上一步返回的 task_id。运行中切换需要可续接的会话
 "$AB" switch-profile "$TASK_ID" deep --reason "需要排查并发问题"
 ```

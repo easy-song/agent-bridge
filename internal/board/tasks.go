@@ -233,6 +233,7 @@ func get(db queryer, id string) (Task, error) {
 	if err == nil {
 		err = json.Unmarshal([]byte(raw), &t.Spec)
 		if err == nil {
+			t.Spec.Profile = profileName(t.Spec.Profile)
 			t.Progress, err = progress(db, id)
 		}
 		if err == nil {
@@ -456,6 +457,7 @@ func (b *Board) List(f Filter) ([]Summary, error) {
 		if err = rows.Scan(append(t.targets(), &t.Profile, &t.Model, &t.Effort, &r.Elapsed, &r.Retries, &r.Input, &r.Output, &r.Reported)...); err != nil {
 			return nil, err
 		}
+		t.Profile = profileName(t.Profile)
 		if r.Elapsed >= 0 {
 			t.Runtime = &r
 		}

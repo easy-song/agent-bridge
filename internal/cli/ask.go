@@ -75,7 +75,7 @@ func ask(ctx context.Context, s api.Service, cmd string, args []string) error {
 	f.StringVar(&spec.From, "from", s.From, "发起身份")
 	f.StringVar(&spec.Source, "session", s.Source, "回信窗口")
 	f.StringVar(&spec.Title, "title", "", "任务标题")
-	f.StringVar(&spec.Profile, "profile", "", "deep、fast 或自定义配置名")
+	f.StringVar(&spec.Profile, "profile", "", "deep、standard（兼容 fast）、lite 或自定义配置名")
 	f.StringVar(&spec.Model, "model", "", "指定模型")
 	f.StringVar(&spec.Effort, "effort", "", "本次任务的思考强度")
 	f.BoolVar(&spec.ReadOnly, "read-only", false, "强制只读，覆盖已保存的权限")

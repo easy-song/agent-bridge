@@ -3,8 +3,9 @@ const $ = id => document.getElementById(id);
 const names = {codex:'Codex',agy:'agy',claude:'Claude'};
 const modes = {cli:'跟随 CLI',read:'只读',edit:'允许编辑',full:'最高权限'};
 const permission = t=>modes[t.launch_mode] || (t.write?'编辑':'只读');
-const profileName=k=>k==='deep'?'深度思考':k==='fast'?'日常执行':k||'手动指定';
-const profileKeys=s=>['deep','fast',...Object.keys(s.profiles).filter(k=>k!=='fast'&&k!=='deep')];
+const builtIns=new Map([['deep','深度思考'],['standard','标准执行'],['lite','轻量执行']]);
+const profileName=k=>builtIns.get(k==='fast'?'standard':k)||k||'手动指定';
+const profileKeys=s=>[...builtIns.keys(),...Object.keys(s.profiles).filter(k=>!builtIns.has(k))];
 function options(select,prefs,value){
   const keys=profileKeys(prefs);
   select.replaceChildren(...keys.map(k=>new Option(profileName(k)+(k===prefs.default_profile?' · 默认':''),k)));
@@ -311,7 +312,7 @@ function showAgent(section){
   updatePrefs();
 }
 function presetRow(section,key,p,active){
-  const agent=section.original.agent, builtIn=['deep','fast'].includes(key);
+  const agent=section.original.agent, builtIn=builtIns.has(key);
   const row=node('div',null,'preset');
   const radio=node('input');
   radio.type='radio';radio.name='default-'+agent;radio.checked=active;
@@ -329,12 +330,12 @@ function presetRow(section,key,p,active){
     heading.append(label,name);
     const remove=node('button','删除','removePreset');remove.type='button';
     remove.onclick=()=>{
-      if(radio.checked)section.querySelector('[data-fast] input[type=radio]').checked=true;
+      if(radio.checked)section.querySelector('[data-profile="standard"] input[type=radio]').checked=true;
       row.remove();updatePrefs();
     };
     heading.append(remove);
   }
-  if(key==='fast')row.dataset.fast='yes';
+  if(builtIn)row.dataset.profile=key;
   if(builtIn)heading.append(name);
   const model=node('input');model.name='model';model.value=p.model;model.placeholder='跟随 CLI';model.maxLength=160;model.spellcheck=false;
   const effort=node('select');effort.name='effort';
@@ -357,6 +358,7 @@ function readProfile(section){
   const p={...section.original,profiles,default_profile:selected,...profiles[selected],
     mode:section.querySelector('[name=mode]').value,full_access:section.querySelector('[name=full_access]').checked};
   const error=entries.some(([k])=>!k||/\s|^-/.test(k)||new TextEncoder().encode(k).length>64)?'配置名不能为空、包含空格、以短横线开头或超过 64 字节':
+    Object.hasOwn(profiles,'fast')?'fast 是 standard 的兼容名称，请换一个配置名':
     Object.keys(profiles).length!==entries.length?'同一执行器的配置名不能重复':'';
   return {p,error};
 }
@@ -412,7 +414,7 @@ $('resetPrefs').onclick=()=>{
   const section=$('profiles').querySelector('.profile:not([hidden])');
   if(!section)return;
   const blank={model:'',effort:''};
-  fillProfile(section,{mode:'',full_access:false,default_profile:'fast',profiles:{fast:blank,deep:blank}});
+  fillProfile(section,{mode:'',full_access:false,default_profile:'standard',profiles:{deep:blank,standard:blank,lite:{model:'',effort:'low'}}});
   updatePrefs();
 };
 prefsForm.onsubmit=async e=>{

@@ -36,11 +36,14 @@
 
 ## 选择模型与控制任务
 
-在看板的「设置 → 模型与权限」中为每个执行器配置 `fast`、`deep` 及自定义档位。首次安装默认选择 `fast`。档位里的空值交给 CLI 处理，不保证两个内置档位会使用不同模型。批量任务分别解析每个执行器的配置，指定自定义名称时，所有参与者都需要有同名档位。
+在看板的「设置 → 模型与权限」中为每个执行器配置 `deep`（深度思考）、`standard`（标准执行）、`lite`（轻量执行）及自定义档位。首次安装默认选择 `standard`。任务省略档位时沿用执行器的默认设置，技能派发时可按工作内容指定档位。空值交给 CLI 处理。批量任务分别解析每个执行器的配置，指定自定义名称时，所有参与者都需要有同名档位。
+
+原 `fast` 改名为 `standard`，旧命令和 MCP 请求仍可使用 `fast`。原来另有不同配置的自定义 `standard` 会保留为 `standard-legacy`，重名时追加数字。原有 `lite` 保留模型和强度。缺少 `lite` 时，初始复制标准档的模型并把强度设为 `low`，保存后可独立修改。重置会清空三个档位的模型，将轻量档强度设为 `low`，其余强度跟随 CLI。升级后重新加载旧版 MCP 客户端并刷新看板。
 
 ```sh
 "$AB" profiles
-"$AB" ask codex --profile fast --read-only --async "定位测试失败的原因"
+"$AB" ask agy --profile lite --read-only "按模块汇总已有测试报告中的失败用例"
+"$AB" ask codex --profile standard --read-only --async "定位测试失败的原因"
 "$AB" switch-profile "$TASK_ID" deep --reason "需要进一步定位并发冲突"
 "$AB" status "$TASK_ID"
 "$AB" pause "$TASK_ID"

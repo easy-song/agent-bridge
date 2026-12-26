@@ -23,8 +23,22 @@ func TestProfiles(t *testing.T) {
 	}
 	for _, a := range board.Agents {
 		task := action(t, s, "delegate", map[string]any{"hold": true, "agent": a, "prompt": "ordinary"})
-		if task.Profile != "fast" || task.Effort != "medium" || task.Model != a+"-quick" || task.Launch != "full" {
+		if task.Profile != "standard" || task.Effort != "medium" || task.Model != a+"-quick" || task.Launch != "full" {
 			t.Fatal(task)
+		}
+		old := action(t, s, "delegate", map[string]any{"hold": true, "agent": a, "prompt": "old client", "profile": "fast"})
+		if old.Selection != task.Selection {
+			t.Fatal(old)
+		}
+		lite := action(t, s, "delegate", map[string]any{"hold": true, "agent": a, "prompt": "collect results", "profile": "lite", "write": false})
+		if lite.Profile != "lite" || lite.Model != a+"-quick" || lite.Effort != "low" || lite.Write {
+			t.Fatal(lite)
+		}
+		if err := b.Change(lite.ID, "switch_profile", "", "fast", "legacy alias"); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := b.Get(lite.ID); err != nil || got.Selection != task.Selection || got.Write || got.Changes[1].Profile != "standard" {
+			t.Fatal(got, err)
 		}
 		custom := action(t, s, "delegate", map[string]any{"hold": true, "agent": a, "prompt": "check", "review": true, "profile": "audit", "model": "override"})
 		if custom.Write || custom.Model != "override" || custom.Effort != "xhigh" || custom.Profile != "audit" {

@@ -206,7 +206,7 @@ func (b *Board) Finish(id, result, problem string, interrupted, quota bool) erro
 				s.Previous = ""
 			}
 			if alt, ok := s.Alternates[s.Agent]; ok {
-				s.Profile, s.Model, s.Effort, s.Launch = alt.DefaultProfile, alt.Model, alt.Effort, alt.Mode
+				s.Profile, s.Model, s.Effort, s.Launch = profileName(alt.DefaultProfile), alt.Model, alt.Effort, alt.Mode
 				if !t.Write {
 					s.Launch = "read"
 				}

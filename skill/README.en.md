@@ -37,9 +37,9 @@ Agent Team can use an authorized Agent Bridge MCP connection or the host's nativ
 
 [Agent Bridge](agent-bridge/SKILL.md) uses the `agent_bridge` MCP server to delegate specific assignments. Invoke the skill explicitly to have the initiating agent track task IDs, collect results, and verify evidence. You can choose agents, model profiles, and read or write boundaries.
 
-> $agent-bridge Ask agy to check cancellation concurrency using the deep profile. Ask Claude to check whether the tests cover duplicate inventory releases using fast. Keep both tasks read-only. Verify the findings and list affected files, line numbers, and missing tests in risk order.
+> $agent-bridge Ask agy to check cancellation concurrency using the deep profile. Ask Claude to check whether the tests cover duplicate inventory releases using standard. Keep both tasks read-only. Verify the findings and list affected files, line numbers, and missing tests in risk order.
 
-`fast` and `deep` are [model profiles](../README.en.md#models-and-permissions). Their models depend on local settings. Each delegated task can consume model quota. Requesting notification alone does not authorize repairs. For a fix followed by another review, grant permission and specify the scope. See [callbacks and rechecks (中文)](../docs/usage.md#回调与复查).
+Both skills can choose [model profiles](../README.en.md#models-and-permissions) when delegating through Bridge. Use `deep` for complex analysis, `standard` (formerly `fast`) for everyday development and `lite` for routine tasks such as collecting results. Their models depend on local settings. Each delegated task can consume model quota. Requesting notification alone does not authorize repairs. For a fix followed by another review, grant permission and specify the scope. See [callbacks and rechecks (中文)](../docs/usage.md#回调与复查).
 
 ## Installation and upgrades
 

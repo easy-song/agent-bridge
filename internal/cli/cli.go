@@ -41,7 +41,7 @@ const usage = `agent-bridge · 本机协作 ` + version.Version + `
   inbox [--peek] [--wait 30s] [agent] 读取结果和未读消息
   pause|continue 任务号                暂停或继续
   profiles [agent]                    查看配置、默认档和当前受派任务
-  ask <agent> --profile deep|fast|名称 "任务"  指定模型配置
+  ask <agent> --profile deep|standard|lite|名称 "任务"  指定模型配置（fast 等同于 standard）
   switch-profile [任务号] 配置名 [--reason 原因]    保留原会话，切换模型和强度
   switch-model 任务号 模型              在原会话切换模型
   quota [任务号] 剩余百分比             上报额度并按任务设置交接
